@@ -35,6 +35,9 @@
 ## 特性
 
 - **每日定时，平时静默**：调度器 20 秒才比较一次时间；未到触发点不读名单、不调用 AI。
+- **全渠道导入**：TXT / CSV 文件、剪贴板文本，兼容逗号、空格、制表符、分号、竖线。
+- **表格可视化编辑**：设置页直接改姓名 / 生日 / 标签，支持新增、删除，修改后静默写回 JSON。
+- **坏行不崩溃**：格式错误的行自动跳过，并提示「第 X 行格式错误」。
 - **AI 专属签文**：兼容任意 OpenAI 风格的 `/chat/completions` 接口，默认限制 30 字。
 - **轻量蛋糕雨**：透明置顶 Avalonia 窗口 + Canvas，固定 24 个 Emoji `TextBlock`，约 30fps，结束即销毁。
 - **两种名单格式**：`birthday.json` / `birthday.csv`，支持姓名、生日月日、性格标签。
@@ -59,7 +62,7 @@
 ### 方式一：Release 安装包（推荐）
 
 1. 打开 [Releases](https://github.com/MuttonIsHere/ClassIsland.BirthdayPlus/releases)，下载
-   `BirthdayPlus-1.0.0.cipx`。
+   最新的 `BirthdayPlus-*.cipx`。
 2. 打开 ClassIsland → 设置 → 插件，选择「从本地安装」，选中该 `.cipx`。
 3. 重启 ClassIsland。
 
@@ -87,7 +90,7 @@
 └── logs/              # 插件日志
 ```
 
-确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.0.0.0)`；
+确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.1.0.0)`；
 插件日志在 `data/Config/Plugins/mutton.birthdayplus/logs/birthdayplus-yyyyMMdd.log`。
 
 ### 添加组件
@@ -100,8 +103,9 @@
 
 1. 打开 设置 → 插件 → 生日惊喜。
 2. 设置「每天触发时间」（默认 `08:00`）与「启动补查」。
-3. 用真实名单替换 `birthday.json`（见下一节）。
-4. 点击「立即预览」检查 AI 文案与蛋糕雨；确认无误后保存。
+3. 用真实名单替换 `birthday.json`，或直接在设置页导入 TXT / CSV / 剪贴板（见下一节）。
+4. 在表格里检查姓名、生日、标签；修改会自动保存。
+5. 点击「立即预览」检查 AI 文案与蛋糕雨；确认无误后保存设置。
 
 ## 数据源格式
 
@@ -146,6 +150,32 @@
 - 表头支持 `姓名/名字/name`、`生日/出生日期/birthday/birth`、`标签/性格标签/tags/tag`。
 - 没有表头时按「姓名, 生日, 标签」三列解析；也支持 Tab 分隔。
 - 以 `#` 开头的行会被忽略，方便写注释。
+
+### TXT / 剪贴板导入（v1.1.0）
+
+设置页支持「导入 TXT / CSV」和「从剪贴板导入」。从微信聊天记录、Excel 复制出来的文本可以直接粘贴。
+
+每行一位同学，分隔符支持半角 / 全角逗号、空格、制表符、分号、竖线：
+
+```text
+张三, 11-27, 学霸, 爱睡觉
+李四 03-15 画画很厉害 经常迟到
+王五	11月27日	数学课代表
+11-27,赵六,篮球,数学
+```
+
+规则：
+
+- 姓名可以在前，也可以在生日后面；解析器会寻找第一个可识别的生日。
+- 生日之后的字段都会当作标签，支持 `、` `,` `，` `/` `|` 继续拆分。
+- 表头（`姓名,生日,性格标签` / `name,birthday,tags`）、空行、`#` / `//` 注释会自动跳过。
+- CSV 双引号字段支持 `""` 转义，例如 `"张三","11-27","篮球,数学"`。
+- 格式不对的行不会中断导入，会跳过并在下方列出「第 X 行格式错误：原因」。
+- 导入时可选「合并到现有名单」；不勾选则用导入内容替换原名单。
+- 导入或编辑后统一写回 `birthday.json`；如果之前把文件名设成 `.csv`，会自动切回 `birthday.json`，保证组件读到最新数据。
+
+> 解析只用 `StreamReader.ReadLine` 逐行读取 + 手写正则 / `string.Split`，不引入 EPPlus 等 Excel 解析库。
+> 坏行只记录行号，不抛异常；大文件也不会一次性全部读进内存。
 
 > **隐私提醒**：`birthday.json` / `birthday.csv` 已加入 `.gitignore`。请勿把真实学生姓名、
 > 生日、性格标签提交到 Git 仓库、Issue 或公开演示中。仓库只保留 `birthday.sample.json` 模板。
@@ -196,7 +226,11 @@ data/Config/Plugins/qq.classsync/Settings.json
 | 每天触发时间 | `08:00` | 24 小时制 `HH:mm`；到点才读名单、调 AI |
 | 启动补查 | 开 | 宿主启动时如果已过触发时间，补查一次（只补一次） |
 | 今日无寿星时隐藏 | 关 | 默认显示「今日无生日」，方便点击预览 |
-| 名单文件名 | `birthday.json` | 相对插件配置目录，支持 `.json` / `.csv` |
+| 名单文件名 | `birthday.json` | 相对插件配置目录，支持 `.json` / `.csv`；导入/编辑后统一写回 JSON |
+| 导入 TXT / CSV | — | 文件选择器，逐行流式读取，坏行提示行号 |
+| 从剪贴板导入 | — | 直接粘贴微信 / Excel 文本，按同一套容错规则解析 |
+| 导入时合并 | 关 | 勾选则合并到现有名单，不勾选则替换 |
+| 名单表格 | — | 直接编辑姓名 / 生日 / 标签；新增、删除；自动保存 |
 | AI 超时 | 8 秒 | 3–20 秒 |
 | 蛋糕雨 | 开 | 透明置顶 Canvas，24 个 Emoji |
 | 特效持续时间 | 5 秒 | 3–10 秒滑块 |
@@ -209,6 +243,7 @@ data/Config/Plugins/qq.classsync/Settings.json
 - **蛋糕雨**：固定 24 个 `TextBlock`，每个只有一个 `TranslateTransform`；33ms `DispatcherTimer`（约 30fps）。
 - **收场**：到时立即 `Stop()` → 停表、退订事件、`Canvas.Children.Clear()`、`window.Content = null`、
   `window.Close()`，并丢弃全部元素引用。
+- **名单解析**：`StreamReader.ReadLine` 逐行读取，手写正则 / `string.Split`；不一次性加载大文件，不引用 Excel 解析库。
 - **无重型依赖**：不引入粒子引擎、不写 GPU 着色器、不加第三方渲染库。
 - **AI**：串行调用 + 超时；失败只写本地日志，不阻塞 UI 线程。
 - **缓存**：当日结果写入 `state-cache.json`，宿主重启不会重复烧 token。
@@ -232,13 +267,13 @@ bin/Release/net8.0/BirthdayPlus.dll
 
 ```bash
 cd bin/Release/net8.0
-zip -9 ../../../dist/BirthdayPlus-1.0.0.cipx \
+zip -9 ../../../dist/BirthdayPlus-1.1.0.cipx \
   BirthdayPlus.dll BirthdayPlus.pdb BirthdayPlus.deps.json \
   BirthdayPlus.runtimeconfig.json manifest.yml icon.png README.md birthday.sample.json
 ```
 
 仓库内置 `.github/workflows/release.yml`：推送 `v*` tag 时，GitHub Actions 会自动构建并创建
-Release、上传 `BirthdayPlus-1.0.0.cipx`。也可以在 Actions 页面手动触发。
+Release、按 tag 生成 `BirthdayPlus-<version>.cipx`。也可以在 Actions 页面手动触发。
 
 ## 目录结构
 
@@ -247,7 +282,7 @@ BirthdayPlus/
 ├── Components/          # 主界面生日卡片
 ├── Effects/             # 透明置顶蛋糕雨
 ├── Models/              # 名单、祝福、快照模型
-├── Services/            # 名单读取、调度、AI、状态、日志
+├── Services/            # 名单读取、容错导入解析、调度、AI、状态、日志
 ├── Settings/            # 配置模型与设置页
 ├── tools/               # 图标生成脚本
 ├── birthday.sample.json # 名单模板（唯一允许提交的名单文件）
@@ -273,6 +308,22 @@ BirthdayPlus/
 1. 确保 `dotnet build -c Release` 为 0 warning / 0 error；
 2. 不要提交 `bin/`、`obj/`、`dist/`、`*.cipx`、`settings.json`、真实 `birthday.json`；
 3. 不要在学生数据、截图或日志中暴露真实姓名与生日。
+
+## 更新日志
+
+### v1.1.0
+
+- 新增 TXT / CSV 文件导入：逗号、空格、制表符、分号、竖线均可作为分隔符。
+- 新增「从剪贴板导入」，支持微信 / Excel 文本直接粘贴。
+- 新增可视化名单表格：直接编辑姓名、生日、标签，支持新增、删除。
+- 新增导入容错：坏行跳过并提示「第 X 行格式错误」，不会崩溃或清空原名单。
+- 新增「合并 / 替换」导入模式。
+- 导入与编辑统一静默写回 `birthday.json`，并立即刷新组件状态与当日缓存。
+- 解析器使用 `StreamReader.ReadLine` 逐行读取，不引入任何 Excel 解析库。
+
+### v1.0.0
+
+- 首个版本：每日定时、AI 赛博签文、轻量蛋糕雨、JSON / CSV 名单、设置页防呆。
 
 ## 灵感来源与致谢 (Credits)
 

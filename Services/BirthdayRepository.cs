@@ -50,7 +50,9 @@ public sealed class BirthdayRepository
             }
 
             var text = File.ReadAllText(path, Encoding.UTF8);
-            var parsed = path.EndsWith(".csv", StringComparison.OrdinalIgnoreCase)
+            var trimmed = text.TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
+            var looksJson = trimmed.StartsWith('{') || trimmed.StartsWith('[');
+            var parsed = path.EndsWith(".csv", StringComparison.OrdinalIgnoreCase) && !looksJson
                 ? ParseCsv(text)
                 : ParseJson(text);
 
@@ -111,6 +113,73 @@ public sealed class BirthdayRepository
         }
 
         return path;
+    }
+
+    /// <summary>
+    /// 把设置页里的名单静默写回 birthday.json。原子替换，失败只返回错误文本，不抛异常。
+    /// 空姓名 / 非法生日的行会被过滤，避免把半成品行写进组件数据源。
+    /// </summary>
+    public bool Save(IReadOnlyList<BirthdayStudent> students, out string? error)
+    {
+        error = null;
+        var path = DataPath;
+
+        try
+        {
+            Directory.CreateDirectory(PluginPaths.ConfigFolder);
+
+            var cleaned = students
+                .Where(s => !string.IsNullOrWhiteSpace(s.Name))
+                .Select(s =>
+                {
+                    if (!TryNormalizeBirthday(s.Birthday, out var monthDay))
+                    {
+                        return null;
+                    }
+
+                    return new BirthdayStudent
+                    {
+                        Name = s.Name.Trim(),
+                        Birthday = monthDay,
+                        Tags = (s.Tags ?? Array.Empty<string>())
+                            .Select(t => (t ?? string.Empty).Trim())
+                            .Where(t => t.Length > 0)
+                            .Distinct(StringComparer.Ordinal)
+                            .Take(12)
+                            .ToArray(),
+                    };
+                })
+                .Where(s => s is not null)
+                .Select(s => s!)
+                .GroupBy(s => s.Name + "|" + s.Birthday, StringComparer.Ordinal)
+                .Select(g => g.First())
+                .ToList();
+
+            var payload = new
+            {
+                _说明 = "由 BirthdayPlus 设置页自动生成；birthday 使用 MM-dd，tags 可写数组，也可用逗号分隔。",
+                students = cleaned.Select(s => new
+                {
+                    name = s.Name,
+                    birthday = s.Birthday,
+                    tags = s.Tags,
+                }).ToArray(),
+            };
+
+            var json = JsonSerializer.Serialize(payload, WriteOptions);
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, json, new UTF8Encoding(false));
+            File.Move(tmp, path, true);
+
+            PluginLog.Info($"名单已保存：{cleaned.Count} 人（{Path.GetFileName(path)}）");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            PluginLog.Error("保存生日名单失败：" + path, ex);
+            return false;
+        }
     }
 
     private void CreateSample(string path)
@@ -376,7 +445,7 @@ public sealed class BirthdayRepository
         return result;
     }
 
-    private static string[] SplitTags(string? text)
+    public static string[] SplitTags(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))
         {

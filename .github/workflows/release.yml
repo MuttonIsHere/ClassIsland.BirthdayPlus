@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag, for example v1.0.0"
+        description: "Release tag, for example v1.1.0"
         required: true
-        default: "v1.0.0"
+        default: "v1.1.0"
 
 permissions:
   contents: write
@@ -40,7 +40,11 @@ jobs:
           $src = Join-Path $PWD "bin/Release/net8.0"
           $outDir = Join-Path $PWD "dist"
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-          $out = Join-Path $outDir "BirthdayPlus-1.0.0.cipx"
+
+          $tag = "${{ inputs.tag || github.ref_name }}"
+          $version = $tag.TrimStart('v')
+          $out = Join-Path $outDir "BirthdayPlus-$version.cipx"
+
           $files = @(
             "BirthdayPlus.dll",
             "BirthdayPlus.pdb",
@@ -51,9 +55,11 @@ jobs:
             "README.md",
             "birthday.sample.json"
           ) | ForEach-Object { Join-Path $src $_ }
+
           Compress-Archive -Path $files -DestinationPath $out -CompressionLevel Optimal
           $hash = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
           "CIPX_SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CIPX_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Get-Item $out | Format-List Name, Length, LastWriteTime
 
       - name: Create GitHub Release
@@ -62,21 +68,25 @@ jobs:
           tag_name: ${{ inputs.tag || github.ref_name }}
           name: "ClassIsland.BirthdayPlus ${{ inputs.tag || github.ref_name }}"
           body: |
-            ClassIsland 班级生日惊喜组件 **BirthdayPlus 1.0.0**。
+            ClassIsland 班级生日惊喜组件 **BirthdayPlus ${{ env.CIPX_VERSION }}**。
 
+            - **全渠道导入**：TXT / CSV 文件、剪贴板文本，兼容逗号、空格、制表符、分号、竖线
+            - **表格可视化编辑**：姓名 / 生日 / 标签直接改，支持新增、删除、自动保存
+            - **坏行不崩溃**：跳过格式错误的行，并在设置页提示「第 X 行格式错误」
+            - **统一 JSON 持久化**：导入或编辑后静默写回 `birthday.json`，组件立即刷新
+            - **轻量解析**：手写正则 / string.Split + `StreamReader` 流式读取，不引入 Excel 解析库
             - AI 生成 30 字以内的「赛博签文」：姓名 + 性格标签 → 游戏属性面板
             - 透明置顶蛋糕雨：24 个 Emoji，约 30fps，3–10 秒后自动销毁
-            - 支持 `birthday.json` / `birthday.csv`，每日定时，平时静默
             - AI 失败静默回退本地祝福，不弹错、不卡宿主
             - 基于 ClassIsland 2.1.0.1 / `ClassIsland.PluginSdk` 2.1.0.1 / .NET 8
 
-            **安装**：下载 `BirthdayPlus-1.0.0.cipx`，在 ClassIsland → 设置 → 插件 → 从本地安装。
+            **安装**：下载 `BirthdayPlus-${{ env.CIPX_VERSION }}.cipx`，在 ClassIsland → 设置 → 插件 → 从本地安装。
 
             **SHA256**：`${{ env.CIPX_SHA256 }}`
 
             **致谢**：感谢 ClassIsland 提供插件 SDK；灵感来自社区生日插件
             `PikaBoo0.birthdayisland`。详见 README 的「灵感来源与致谢」。
-          files: dist/BirthdayPlus-1.0.0.cipx
+          files: dist/BirthdayPlus-*.cipx
           draft: false
           prerelease: false
         env:
