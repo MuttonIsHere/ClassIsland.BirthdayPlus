@@ -1,0 +1,43 @@
+# ── Build output ─────────────────────────────────────────────────────────────
+bin/
+obj/
+dist/
+cipx/
+*.cipx
+*.nupkg
+*.snupkg
+
+# ── IDE / tooling ────────────────────────────────────────────────────────────
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+TestResults/
+BenchmarkDotNet.Artifacts/
+
+# ── Local runtime data (never commit) ────────────────────────────────────────
+# Real class roster: keep only birthday.sample.json as the template.
+birthday.json
+birthday.csv
+# Per-machine plugin config and AI keys.
+settings.json
+state-cache.json
+logs/
+*.log
+
+# ── Local backups / temp files ───────────────────────────────────────────────
+*.tmp
+*.bak
+*.bak-*
+*~
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# ── NuGet ────────────────────────────────────────────────────────────────────
+packages/
+project.lock.json
+project.fragment.lock.json

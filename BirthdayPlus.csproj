@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    BirthdayPlus — ClassIsland 2.1 班级生日惊喜插件
+    · net8.0：与宿主 ClassIsland 2.1.0.1 的运行时一致（self-contained .NET 8）。
+    · 不引用 WPF / UIA / 任何额外 NuGet，插件输出只有自己的 dll，依赖全部由宿主提供。
+    · CreateCipx 关闭：本机没有 pwsh 时 SDK 的打包 Target 会失败；改用 tools/package.ps1 手动打 zip。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>BirthdayPlus</AssemblyName>
+    <RootNamespace>BirthdayPlus</RootNamespace>
+    <Version>1.0.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <CreateCipx>false</CreateCipx>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ClassIsland.PluginSdk" Version="2.1.0.1">
+      <ExcludeAssets>runtime;native</ExcludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="manifest.yml" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="README.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="icon.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="birthday.sample.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

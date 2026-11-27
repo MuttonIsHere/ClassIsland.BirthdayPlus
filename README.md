@@ -1,0 +1,311 @@
+<p align="center">
+  <img src="icon.png" width="112" alt="ClassIsland.BirthdayPlus icon" />
+</p>
+
+<h1 align="center">ClassIsland.BirthdayPlus</h1>
+
+<p align="center">
+  支持 AI 生成专属「属性面板」签文、带有轻量级蛋糕雨特效的班级生日提醒组件。
+</p>
+
+<p align="center">
+  <a href="https://github.com/MuttonIsHere/ClassIsland.BirthdayPlus/releases"><img alt="Release" src="https://img.shields.io/github/v/release/MuttonIsHere/ClassIsland.BirthdayPlus?label=release"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-yellow.svg"></a>
+  <a href="https://dotnet.microsoft.com/"><img alt=".NET 8" src="https://img.shields.io/badge/.NET-8.0-512BD4"></a>
+  <a href="https://classisland.tech/"><img alt="ClassIsland" src="https://img.shields.io/badge/ClassIsland-2.1.0.1-6C5CE7"></a>
+</p>
+
+> **Credits first.** 本项目站在 ClassIsland 社区的肩膀上：感谢 ClassIsland 提供强大的插件 SDK，也感谢
+> `PikaBoo0.birthdayisland` 等社区先行者提供的生日插件构思。
+> 完整致谢见文末 [灵感来源与致谢 (Credits)](#灵感来源与致谢-credits)。
+
+---
+
+## 简介
+
+**ClassIsland.BirthdayPlus** 是 ClassIsland 2.1 的班级生日惊喜插件。
+
+它每天只在老师设定的时间检查一次名单：如果当天有寿星，就调用云端大语言模型生成一段 30 字以内的
+「赛博签文」——把同学的性格标签变成游戏属性加成；随后在主界面卡片上展示，并飘落 3–10 秒的轻量蛋糕雨。
+没有寿星时安静待机，不读文件、不联网、不占 GPU。
+
+项目为「教室一体机内存吃紧、学生无法带手机」的场景设计：不引入粒子引擎，不需要学生端，
+所有数据留在本机，AI 只是锦上添花，失败会自动回退到本地祝福。
+
+## 特性
+
+- **每日定时，平时静默**：调度器 20 秒才比较一次时间；未到触发点不读名单、不调用 AI。
+- **AI 专属签文**：兼容任意 OpenAI 风格的 `/chat/completions` 接口，默认限制 30 字。
+- **轻量蛋糕雨**：透明置顶 Avalonia 窗口 + Canvas，固定 24 个 Emoji `TextBlock`，约 30fps，结束即销毁。
+- **两种名单格式**：`birthday.json` / `birthday.csv`，支持姓名、生日月日、性格标签。
+- **失败静默回退**：AI 未配置、超时、断网、限流、Key 错误，一律显示本地兜底祝福，不弹红错、不卡宿主。
+- **手动预览**：点击主界面卡片，或在设置页点「立即预览」，即可测试 AI 与蛋糕雨。
+- **设置页防呆**：触发时间选择器、特效开关、3–10 秒时长滑块、AI 超时、测试与导入按钮。
+
+## 兼容性
+
+| 项目 | 版本 |
+| --- | --- |
+| ClassIsland | 2.1.0.1（推荐） |
+| 插件 SDK | `ClassIsland.PluginSdk` **2.1.0.1** |
+| 运行时 | .NET 8 / `net8.0` |
+| 系统 | Windows 10 / 11（ClassIsland 宿主平台） |
+
+> 本项目使用 `ClassIsland.PluginSdk` 2.1.0.1 构建。SDK 及其依赖归 ClassIsland 作者所有，
+> 遵循其各自的开源许可证（SDK 为 LGPL-3.0-only）。
+
+## 安装
+
+### 方式一：Release 安装包（推荐）
+
+1. 打开 [Releases](https://github.com/MuttonIsHere/ClassIsland.BirthdayPlus/releases)，下载
+   `BirthdayPlus-1.0.0.cipx`。
+2. 打开 ClassIsland → 设置 → 插件，选择「从本地安装」，选中该 `.cipx`。
+3. 重启 ClassIsland。
+
+### 方式二：手动部署
+
+把插件目录整个复制到 ClassIsland 的插件目录：
+
+```text
+<ClassIsland 根目录>/data/Plugins/mutton.birthdayplus/
+├── BirthdayPlus.dll
+├── BirthdayPlus.deps.json
+├── BirthdayPlus.runtimeconfig.json
+├── manifest.yml
+├── icon.png
+└── README.md
+```
+
+重启 ClassIsland。插件配置与名单会生成在：
+
+```text
+<ClassIsland 根目录>/data/Config/Plugins/mutton.birthdayplus/
+├── settings.json      # 本机配置（含 AI Key，不要提交）
+├── birthday.json      # 班级名单（不要提交真实数据）
+├── state-cache.json   # 当日结果缓存
+└── logs/              # 插件日志
+```
+
+确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.0.0.0)`；
+插件日志在 `data/Config/Plugins/mutton.birthdayplus/logs/birthdayplus-yyyyMMdd.log`。
+
+### 添加组件
+
+主界面 → 右键 → 组件 → 添加「生日惊喜」。
+
+> 组件不会自动出现，需要手动添加一次。设置页的「立即预览」不需要添加组件也能看特效。
+
+## 快速开始
+
+1. 打开 设置 → 插件 → 生日惊喜。
+2. 设置「每天触发时间」（默认 `08:00`）与「启动补查」。
+3. 用真实名单替换 `birthday.json`（见下一节）。
+4. 点击「立即预览」检查 AI 文案与蛋糕雨；确认无误后保存。
+
+## 数据源格式
+
+插件默认读取 `<配置目录>/birthday.json`，也支持 `birthday.csv`。文件名可在设置页修改。
+首次安装且文件不存在时，插件会自动生成一份带「今天」日期的示例名单，方便装完立即看到效果。
+请把示例替换成真实名单。
+
+### JSON（推荐）
+
+```json
+{
+  "students": [
+    {
+      "name": "张三",
+      "birthday": "11-27",
+      "tags": ["喜欢打篮球", "数学课代表"]
+    },
+    {
+      "name": "李四",
+      "birthday": "03-15",
+      "tags": "画画很厉害、经常迟到"
+    }
+  ]
+}
+```
+
+- 根节点可以是数组，也可以是 `{ "students": [...] }`（兼容 `"名单"` 键）。
+- `name` / `姓名` / `名字` 均可作为姓名字段。
+- `birthday` 支持 `11-27`、`11/27`、`11月27日`、`1999-11-27`、`1127`、`19991127`。
+- `tags` 可以是数组，也可以是字符串；分隔符支持 `、` `,` `，` `;` `；` `/` `|` 和空格。
+- 同名学生会按「姓名 + 生日」去重。
+
+### CSV
+
+```csv
+姓名,生日,性格标签
+张三,11-27,喜欢打篮球、数学课代表
+李四,03-15,画画很厉害、经常迟到
+```
+
+- 使用 UTF-8 编码（带不带 BOM 均可）。
+- 表头支持 `姓名/名字/name`、`生日/出生日期/birthday/birth`、`标签/性格标签/tags/tag`。
+- 没有表头时按「姓名, 生日, 标签」三列解析；也支持 Tab 分隔。
+- 以 `#` 开头的行会被忽略，方便写注释。
+
+> **隐私提醒**：`birthday.json` / `birthday.csv` 已加入 `.gitignore`。请勿把真实学生姓名、
+> 生日、性格标签提交到 Git 仓库、Issue 或公开演示中。仓库只保留 `birthday.sample.json` 模板。
+
+## AI 接口配置
+
+插件调用任意 OpenAI 兼容的 `POST {Base URL}/chat/completions` 接口。
+
+| 配置项 | 说明 |
+| --- | --- |
+| 启用 AI | 关闭后直接使用本地兜底文案，不发起网络请求 |
+| 服务商预设 | DeepSeek、智谱 GLM、Kimi、通义千问、豆包（火山方舟）、OpenAI、硅基流动、OpenRouter、自定义 |
+| Base URL | 例如 `https://api.deepseek.com/v1`；插件会自动补 `/chat/completions` |
+| 模型名称 | 例如 `deepseek-chat`、`glm-4`、`qwen-plus` |
+| API Key | 只保存在本机 `settings.json`，不会写入日志 |
+| AI 超时 | 默认 8 秒，可调 3–20 秒 |
+| 本地兜底祝福 | 支持 `{name}` 占位符；AI 失败时直接展示 |
+
+### 从 QQ 调课插件导入
+
+首次启动时，如果本插件 Key 为空，会自动读取同级插件的配置：
+
+```text
+data/Config/Plugins/qq.classsync/Settings.json
+```
+
+读取 `AiApiKey` / `AiBaseUrl` / `AiModel`。设置页也有「从 QQ 调课插件导入」按钮，可手动重新导入。
+导入过程只读本地文件、不联网，Key 不会写进日志。
+
+### 生成规则与回退
+
+- 输入：学生姓名 + 性格标签 + 当天日期。
+- 输出：30 个字符以内的中文祝福，必须以「姓名生日快乐！」开头，并带 1–2 个夸张的属性加成。
+- 清洗：去掉引号、换行、Markdown 标记；如果模型漏掉姓名，会自动补上；超长按文本元素截断。
+- 回退：任何异常（未配置、超时、断网、401/403/404/429、返回为空）都静默使用本地文案。
+
+示例输出：
+
+```text
+示例同学生日快乐！篮球命中率+50%，数学题护甲+100%
+```
+
+## 设置项
+
+| 设置 | 默认值 | 说明 |
+| --- | --- | --- |
+| 启用生日惊喜 | 开 | 关闭后不检查名单，组件也隐藏 |
+| 每天触发时间 | `08:00` | 24 小时制 `HH:mm`；到点才读名单、调 AI |
+| 启动补查 | 开 | 宿主启动时如果已过触发时间，补查一次（只补一次） |
+| 今日无寿星时隐藏 | 关 | 默认显示「今日无生日」，方便点击预览 |
+| 名单文件名 | `birthday.json` | 相对插件配置目录，支持 `.json` / `.csv` |
+| AI 超时 | 8 秒 | 3–20 秒 |
+| 蛋糕雨 | 开 | 透明置顶 Canvas，24 个 Emoji |
+| 特效持续时间 | 5 秒 | 3–10 秒滑块 |
+
+## 性能设计
+
+项目刻意把性能红线写进实现，而不是靠“应该不卡”：
+
+- **调度**：`PeriodicTimer` 每 20 秒只做一次时间比较；未到触发点不读文件、不联网。
+- **蛋糕雨**：固定 24 个 `TextBlock`，每个只有一个 `TranslateTransform`；33ms `DispatcherTimer`（约 30fps）。
+- **收场**：到时立即 `Stop()` → 停表、退订事件、`Canvas.Children.Clear()`、`window.Content = null`、
+  `window.Close()`，并丢弃全部元素引用。
+- **无重型依赖**：不引入粒子引擎、不写 GPU 着色器、不加第三方渲染库。
+- **AI**：串行调用 + 超时；失败只写本地日志，不阻塞 UI 线程。
+- **缓存**：当日结果写入 `state-cache.json`，宿主重启不会重复烧 token。
+
+## 构建
+
+需要 .NET 8 SDK：
+
+```bash
+dotnet restore
+dotnet build -c Release
+```
+
+产物：
+
+```text
+bin/Release/net8.0/BirthdayPlus.dll
+```
+
+手动打 `.cipx`（本质是 zip）：
+
+```bash
+cd bin/Release/net8.0
+zip -9 ../../../dist/BirthdayPlus-1.0.0.cipx \
+  BirthdayPlus.dll BirthdayPlus.pdb BirthdayPlus.deps.json \
+  BirthdayPlus.runtimeconfig.json manifest.yml icon.png README.md birthday.sample.json
+```
+
+仓库内置 `.github/workflows/release.yml`：推送 `v*` tag 时，GitHub Actions 会自动构建并创建
+Release、上传 `BirthdayPlus-1.0.0.cipx`。也可以在 Actions 页面手动触发。
+
+## 目录结构
+
+```text
+BirthdayPlus/
+├── Components/          # 主界面生日卡片
+├── Effects/             # 透明置顶蛋糕雨
+├── Models/              # 名单、祝福、快照模型
+├── Services/            # 名单读取、调度、AI、状态、日志
+├── Settings/            # 配置模型与设置页
+├── tools/               # 图标生成脚本
+├── birthday.sample.json # 名单模板（唯一允许提交的名单文件）
+├── manifest.yml         # 插件清单
+├── icon.png
+├── BirthdayPlus.csproj
+├── README.md
+├── LICENSE
+└── .github/workflows/release.yml
+```
+
+## 隐私说明
+
+- 名单、配置、缓存、日志全部保存在本机 ClassIsland 配置目录。
+- 只有启用 AI 且当天有寿星时，才会把「姓名 + 性格标签 + 日期」发送给你配置的 AI 服务商。
+- 不包含任何遥测、统计或远程上报。
+- 仓库与 Issue 中请不要提交真实学生个人信息。
+
+## 贡献
+
+欢迎 Issue 和 Pull Request。提交前请：
+
+1. 确保 `dotnet build -c Release` 为 0 warning / 0 error；
+2. 不要提交 `bin/`、`obj/`、`dist/`、`*.cipx`、`settings.json`、真实 `birthday.json`；
+3. 不要在学生数据、截图或日志中暴露真实姓名与生日。
+
+## 灵感来源与致谢 (Credits)
+
+### 中文
+
+**致敬 ClassIsland。** 感谢 ClassIsland 提供了极其强大的插件 SDK，让我们能自由定制教室大屏，
+把一个个小想法变成真正能在教室里跑起来的组件。
+
+**致敬社区先驱。** 本项目的灵感来源于 ClassIsland 社区现有的生日插件（例如
+`PikaBoo0.birthdayisland`）。感谢原作者提供了最初的构思与交互范式，让后来者不必从零开始。
+
+**本项目诞生的初衷。** 在“教室一体机内存吃紧”和“学生无法带手机”的严苛物理条件下，
+我们希望结合云端大语言模型（LLM），为同学们提供一种极具互动感、极低性能负担的专属庆生仪式。
+它不追求华丽的粒子特效，而是把有限的资源用在“被记住”这件事上。
+
+### English
+
+**Standing on the shoulders of ClassIsland.** Huge thanks to ClassIsland for providing an
+extremely capable plugin SDK that lets us customize the classroom display freely and turn small
+ideas into components that actually run in a real classroom.
+
+**Credits to the community pioneers.** This project was inspired by existing birthday plugins in
+the ClassIsland community, notably `PikaBoo0.birthdayisland`. We thank the original author for the
+initial concept and interaction model, so newcomers do not have to start from a blank page.
+
+**Why this project exists.** In the harsh physical constraints of a classroom all-in-one with tight
+memory and students who cannot bring phones, we wanted to combine a cloud LLM with a lightweight
+on-screen ritual: an interactive, low-overhead way to make every student feel remembered. It is not
+about flashy particle effects; it is about spending limited resources on the feeling of being seen.
+
+## License
+
+本项目代码以 [MIT License](LICENSE) 发布。
+
+`ClassIsland.PluginSdk`、`ClassIsland.Core` 及其依赖归 ClassIsland 作者所有，遵循其各自的许可证
+（SDK 为 LGPL-3.0-only）；本项目仅在运行时引用，不修改其源码。

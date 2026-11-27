@@ -1,0 +1,17 @@
+# Normalize text files for consistent diffs across Windows / Linux / macOS.
+* text=auto
+
+*.cs        text
+*.csproj    text
+*.json      text
+*.yml       text
+*.yaml      text
+*.md        text
+*.ps1       text
+*.sh        text
+
+*.png       binary
+*.ico       binary
+*.cipx      binary
+*.dll       binary
+*.pdb       binary

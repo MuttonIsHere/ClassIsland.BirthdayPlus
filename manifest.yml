@@ -1,0 +1,13 @@
+id: mutton.birthdayplus
+name: 生日惊喜 BirthdayPlus
+description: 极轻量的班级生日惊喜组件：每日定时读取生日名单，调用 AI 生成 30 字以内的“赛博签文”，并在全屏飘落蛋糕雨。没有寿星时安静待机。
+entranceAssembly: BirthdayPlus.dll
+url: "https://github.com/MuttonIsHere/ClassIsland.BirthdayPlus"
+apiVersion: 2.1.0.0
+version: 1.0.0.0
+author: Mutton
+repoOwner: MuttonIsHere
+repoName: ClassIsland.BirthdayPlus
+assetsRoot: main
+icon: icon.png
+readme: README.md

@@ -1,0 +1,471 @@
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using BirthdayPlus.Models;
+using BirthdayPlus.Settings;
+
+namespace BirthdayPlus.Services;
+
+/// <summary>
+/// 读取生日名单（birthday.json / birthday.csv）。所有错误都转成 BirthdayLoadResult.Error，
+/// 绝不把异常抛给组件或宿主。文件不存在时自动写一份带「今天」的示例名单，装完就能看到效果。
+/// </summary>
+public sealed class BirthdayRepository
+{
+    private static readonly JsonDocumentOptions DocumentOptions = new()
+    {
+        AllowTrailingCommas = true,
+        CommentHandling = JsonCommentHandling.Skip,
+    };
+
+    private static readonly JsonSerializerOptions WriteOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    private static readonly string[] TagSeparators = { "、", ",", "，", ";", "；", "/", "|", "｜", " " };
+
+    private readonly BirthdayPlusSettings _settings;
+
+    public BirthdayRepository(BirthdayPlusSettings settings)
+    {
+        _settings = settings;
+    }
+
+    public string DataPath => Path.Combine(PluginPaths.ConfigFolder, _settings.DataFileName);
+
+    public BirthdayLoadResult Load()
+    {
+        var path = DataPath;
+        try
+        {
+            Directory.CreateDirectory(PluginPaths.ConfigFolder);
+            var created = false;
+            if (!File.Exists(path))
+            {
+                CreateSample(path);
+                created = true;
+            }
+
+            var text = File.ReadAllText(path, Encoding.UTF8);
+            var parsed = path.EndsWith(".csv", StringComparison.OrdinalIgnoreCase)
+                ? ParseCsv(text)
+                : ParseJson(text);
+
+            var students = parsed
+                .Where(s => !string.IsNullOrWhiteSpace(s.Name) && TryNormalizeBirthday(s.Birthday, out _))
+                .Select(s =>
+                {
+                    TryNormalizeBirthday(s.Birthday, out var monthDay);
+                    return new BirthdayStudent
+                    {
+                        Name = s.Name.Trim(),
+                        Birthday = monthDay,
+                        Tags = s.Tags
+                            .Select(t => t.Trim())
+                            .Where(t => t.Length > 0)
+                            .Distinct(StringComparer.Ordinal)
+                            .Take(12)
+                            .ToArray(),
+                    };
+                })
+                .GroupBy(s => s.Name + "|" + s.Birthday, StringComparer.Ordinal)
+                .Select(g => g.First())
+                .ToList();
+
+            if (created)
+            {
+                PluginLog.Info("名单不存在，已生成示例文件：" + path);
+            }
+
+            PluginLog.Info($"名单读取成功：{students.Count} 人（{Path.GetFileName(path)}）");
+            return new BirthdayLoadResult { Students = students, Path = path, FileCreated = created };
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Error("读取生日名单失败：" + path, ex);
+            return new BirthdayLoadResult
+            {
+                Path = path,
+                Error = ex is JsonException ? "名单 JSON 格式有误：" + ex.Message : ex.Message,
+            };
+        }
+    }
+
+    public string EnsureDataFileExists()
+    {
+        var path = DataPath;
+        try
+        {
+            Directory.CreateDirectory(PluginPaths.ConfigFolder);
+            if (!File.Exists(path))
+            {
+                CreateSample(path);
+            }
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Warn("创建示例名单失败：" + ex.GetType().Name);
+        }
+
+        return path;
+    }
+
+    private void CreateSample(string path)
+    {
+        if (path.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
+        {
+            var csv = new StringBuilder()
+                .AppendLine("姓名,生日,性格标签")
+                .AppendLine($"示例同学,{DateTime.Today:MM-dd},喜欢打篮球、数学课代表")
+                .AppendLine("林小满,03-15,画画很厉害、经常迟到")
+                .ToString();
+            File.WriteAllText(path, csv, new UTF8Encoding(true));
+            return;
+        }
+
+        var sample = new
+        {
+            _说明 = "示例名单：请把 students 换成你班的真实名单。birthday 用 MM-dd；tags 可写数组，也可用逗号分隔。",
+            students = new object[]
+            {
+                new
+                {
+                    name = "示例同学",
+                    birthday = DateTime.Today.ToString("MM-dd"),
+                    tags = new[] { "喜欢打篮球", "数学课代表" },
+                },
+                new
+                {
+                    name = "林小满",
+                    birthday = "03-15",
+                    tags = new[] { "画画很厉害", "经常迟到" },
+                },
+            },
+        };
+
+        File.WriteAllText(path, JsonSerializer.Serialize(sample, WriteOptions), new UTF8Encoding(false));
+    }
+
+    // ── JSON ────────────────────────────────────────────────────────────────
+
+    private static List<BirthdayStudent> ParseJson(string text)
+    {
+        using var document = JsonDocument.Parse(text, DocumentOptions);
+        var root = document.RootElement;
+
+        JsonElement array;
+        if (root.ValueKind == JsonValueKind.Array)
+        {
+            array = root;
+        }
+        else if (root.ValueKind == JsonValueKind.Object
+                 && TryGetProperty(root, "students", out var students)
+                 && students.ValueKind == JsonValueKind.Array)
+        {
+            array = students;
+        }
+        else if (root.ValueKind == JsonValueKind.Object
+                 && TryGetProperty(root, "名单", out var roster)
+                 && roster.ValueKind == JsonValueKind.Array)
+        {
+            array = roster;
+        }
+        else
+        {
+            throw new InvalidDataException("JSON 根节点应为数组，或包含 students 数组");
+        }
+
+        var result = new List<BirthdayStudent>();
+        foreach (var item in array.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            result.Add(new BirthdayStudent
+            {
+                Name = ReadString(item, "name", "姓名", "名字"),
+                Birthday = ReadString(item, "birthday", "birth", "生日", "出生日期"),
+                Tags = ReadTags(item),
+            });
+        }
+
+        return result;
+    }
+
+    private static string ReadString(JsonElement item, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (!TryGetProperty(item, name, out var value))
+            {
+                continue;
+            }
+
+            if (value.ValueKind == JsonValueKind.String)
+            {
+                return value.GetString() ?? "";
+            }
+
+            if (value.ValueKind == JsonValueKind.Number)
+            {
+                return value.ToString();
+            }
+        }
+
+        return "";
+    }
+
+    private static string[] ReadTags(JsonElement item)
+    {
+        foreach (var name in new[] { "tags", "tag", "标签", "性格标签" })
+        {
+            if (!TryGetProperty(item, name, out var value))
+            {
+                continue;
+            }
+
+            if (value.ValueKind == JsonValueKind.Array)
+            {
+                return value.EnumerateArray()
+                    .Where(e => e.ValueKind == JsonValueKind.String)
+                    .Select(e => (e.GetString() ?? "").Trim())
+                    .Where(e => e.Length > 0)
+                    .ToArray();
+            }
+
+            if (value.ValueKind == JsonValueKind.String)
+            {
+                return SplitTags(value.GetString());
+            }
+        }
+
+        return Array.Empty<string>();
+    }
+
+    private static bool TryGetProperty(JsonElement item, string name, out JsonElement value)
+    {
+        foreach (var property in item.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
+    // ── CSV ─────────────────────────────────────────────────────────────────
+
+    private static List<BirthdayStudent> ParseCsv(string text)
+    {
+        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n')
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => !string.IsNullOrWhiteSpace(line) && !line.TrimStart().StartsWith('#'))
+            .ToList();
+
+        if (lines.Count == 0)
+        {
+            return new List<BirthdayStudent>();
+        }
+
+        var delimiter = lines[0].Contains('\t') && !lines[0].Contains(',') ? '\t' : ',';
+        var header = SplitCsvLine(lines[0], delimiter);
+
+        var nameIndex = FindHeader(header, "姓名", "名字", "name");
+        var birthdayIndex = FindHeader(header, "生日", "出生日期", "birthday", "birth");
+        var tagsIndex = FindHeader(header, "标签", "性格标签", "tags", "tag");
+
+        var hasHeader = nameIndex >= 0 || birthdayIndex >= 0 || tagsIndex >= 0;
+        if (!hasHeader)
+        {
+            nameIndex = 0;
+            birthdayIndex = 1;
+            tagsIndex = 2;
+        }
+
+        var result = new List<BirthdayStudent>();
+        foreach (var line in lines.Skip(hasHeader ? 1 : 0))
+        {
+            var cells = SplitCsvLine(line, delimiter);
+            var name = Cell(cells, nameIndex);
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                continue;
+            }
+
+            result.Add(new BirthdayStudent
+            {
+                Name = name,
+                Birthday = Cell(cells, birthdayIndex),
+                Tags = SplitTags(Cell(cells, tagsIndex)),
+            });
+        }
+
+        return result;
+    }
+
+    private static int FindHeader(IReadOnlyList<string> header, params string[] names)
+    {
+        for (var i = 0; i < header.Count; i++)
+        {
+            var cell = header[i].Trim();
+            if (names.Any(n => string.Equals(cell, n, StringComparison.OrdinalIgnoreCase)))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static string Cell(IReadOnlyList<string> cells, int index)
+        => index >= 0 && index < cells.Count ? cells[index].Trim() : "";
+
+    private static List<string> SplitCsvLine(string line, char delimiter)
+    {
+        var result = new List<string>();
+        var builder = new StringBuilder();
+        var inQuotes = false;
+
+        for (var i = 0; i < line.Length; i++)
+        {
+            var c = line[i];
+            if (inQuotes)
+            {
+                if (c == '"')
+                {
+                    if (i + 1 < line.Length && line[i + 1] == '"')
+                    {
+                        builder.Append('"');
+                        i++;
+                    }
+                    else
+                    {
+                        inQuotes = false;
+                    }
+                }
+                else
+                {
+                    builder.Append(c);
+                }
+            }
+            else if (c == '"')
+            {
+                inQuotes = true;
+            }
+            else if (c == delimiter)
+            {
+                result.Add(builder.ToString());
+                builder.Clear();
+            }
+            else
+            {
+                builder.Append(c);
+            }
+        }
+
+        result.Add(builder.ToString());
+        return result;
+    }
+
+    private static string[] SplitTags(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return Array.Empty<string>();
+        }
+
+        return text.Split(TagSeparators, StringSplitOptions.RemoveEmptyEntries)
+            .Select(t => t.Trim())
+            .Where(t => t.Length > 0)
+            .ToArray();
+    }
+
+    // ── 生日解析 ────────────────────────────────────────────────────────────
+
+    /// <summary>把 11-27 / 11/27 / 11月27日 / 1999-11-27 / 1127 / 19991127 统一成 MM-dd。</summary>
+    public static bool TryNormalizeBirthday(string? raw, out string monthDay)
+    {
+        monthDay = "";
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var text = raw.Trim().Replace('：', ':');
+
+        var chinese = Regex.Match(text, @"(?<m>\d{1,2})\s*月\s*(?<d>\d{1,2})\s*日?");
+        if (chinese.Success)
+        {
+            return Build(chinese.Groups["m"].Value, chinese.Groups["d"].Value, out monthDay);
+        }
+
+        var digits = new string(text.Where(char.IsDigit).ToArray());
+        if (digits.Length == text.Count(char.IsDigit) && digits.Length == text.Length)
+        {
+            if (digits.Length == 3)
+            {
+                return Build(digits[..1], digits[1..], out monthDay);
+            }
+
+            if (digits.Length == 4)
+            {
+                return Build(digits[..2], digits[2..], out monthDay);
+            }
+
+            if (digits.Length == 8)
+            {
+                return Build(digits[4..6], digits[6..8], out monthDay);
+            }
+        }
+
+        var parts = text.Split(new[] { '-', '/', '.', '_', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2)
+        {
+            if (parts.Length >= 3 && parts[0].Length == 4)
+            {
+                return Build(parts[1], parts[2], out monthDay);
+            }
+
+            if (parts.Length >= 3 && parts[2].Length == 4)
+            {
+                return Build(parts[0], parts[1], out monthDay);
+            }
+
+            return Build(parts[0], parts[1], out monthDay);
+        }
+
+        return false;
+    }
+
+    private static bool Build(string monthText, string dayText, out string monthDay)
+    {
+        monthDay = "";
+        if (!int.TryParse(monthText, out var month) || !int.TryParse(dayText, out var day))
+        {
+            return false;
+        }
+
+        if (month is < 1 or > 12)
+        {
+            return false;
+        }
+
+        var maxDay = DateTime.DaysInMonth(2000, month); // 2000 是闰年，允许 02-29
+        if (day < 1 || day > maxDay)
+        {
+            return false;
+        }
+
+        monthDay = $"{month:00}-{day:00}";
+        return true;
+    }
+}
