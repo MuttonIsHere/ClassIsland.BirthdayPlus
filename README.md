@@ -46,6 +46,8 @@
 - **手动预览**：点击主界面卡片，或在设置页点「立即预览」，即可测试 AI 与蛋糕雨。
 - **新手欢迎向导**：首次启动自动弹三步向导（导入名单 → 配置 AI → 设置时间），上手零门槛。
 - **一键复用 AI 配置**：可从 QQ 调课同步插件、AIIsland 本机配置一键导入接口 / Key / 模型。
+- **推理模型友好**：`max_tokens` 默认 1024，正文为空时先从思考内容挖答案、必要时自动重试一次。
+- **设置页三组折叠**：名单与时间 / AI 模型 / 特效与开关，用 Expander 归类，不再散落一屏。
 - **设置页防呆**：触发时间选择器、特效开关、3–10 秒时长滑块、AI 超时、测试与导入按钮。
 
 ## 兼容性
@@ -93,7 +95,7 @@
 └── logs/              # 插件日志
 ```
 
-确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.2.1.0)`；
+确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.2.2.0)`；
 插件日志在 `data/Config/Plugins/mutton.birthdayplus/logs/birthdayplus-yyyyMMdd.log`。
 
 ### 添加组件
@@ -198,6 +200,7 @@
 | Base URL | 例如 `https://api.deepseek.com/v1`；也可以直接填完整的 `.../chat/completions` |
 | 模型名称 | 例如 `deepseek-chat`、`glm-4`、`qwen-plus`；发送前自动 `Trim`，不含 `/` 时转小写 |
 | API Key | 只保存在本机 `settings.json`，不会写入日志 |
+| 最大输出 tokens | 默认 1024，可调 0–8192；填 0 表示不传该参数；推理模型建议调大 |
 | AI 超时 | 默认 8 秒，可调 3–20 秒 |
 | 本地兜底祝福 | 支持 `{name}` 占位符；AI 失败时直接展示 |
 
@@ -255,6 +258,7 @@ AIIsland 的 `endpoint` 已是完整的 `.../chat/completions` 地址，导入�
 | 从剪贴板导入 | — | 直接粘贴微信 / Excel 文本，按同一套容错规则解析 |
 | 导入时合并 | 关 | 勾选则合并到现有名单，不勾选则替换 |
 | 名单表格 | — | 直接编辑姓名 / 生日 / 标签；新增、删除；自动保存 |
+| 最大输出 tokens | 1024 | 0–8192；填 0 = 不传；推理模型建议调大 |
 | AI 超时 | 8 秒 | 3–20 秒 |
 | 蛋糕雨 | 开 | 透明置顶 Canvas，24 个 Emoji |
 | 特效持续时间 | 5 秒 | 3–10 秒滑块 |
@@ -292,7 +296,7 @@ bin/Release/net8.0/BirthdayPlus.dll
 
 ```bash
 cd bin/Release/net8.0
-zip -9 ../../../dist/BirthdayPlus-1.2.1.cipx \
+zip -9 ../../../dist/BirthdayPlus-1.2.2.cipx \
   BirthdayPlus.dll BirthdayPlus.pdb BirthdayPlus.deps.json \
   BirthdayPlus.runtimeconfig.json manifest.yml icon.png README.md birthday.sample.json
 ```
@@ -335,6 +339,14 @@ BirthdayPlus/
 3. 不要在学生数据、截图或日志中暴露真实姓名与生日。
 
 ## 更新日志
+
+### v1.2.2
+
+- 修复推理模型截断：`max_tokens` 默认从 120 提高到 **1024**；正文为空时先从 `reasoning_content` 里正则提取「姓名生日快乐！」答案，提取不到则自动重试一次（max_tokens 翻倍、追加「只输出最终答案」system 提示）。
+- 设置页新增「最大输出 tokens（max_tokens）」：0–8192 可调，默认 1024，填 0 表示不传该参数。旁边注明「如果使用推理模型，建议调大此值」。
+- 设置页改用 Expander 三组折叠：①名单与时间配置 ②AI 模型配置 ③特效与开关；保存与状态固定在底部。
+- 欢迎向导排版优化：窗口加宽到 720×620，内容居中、边距与行距加大，不再挤在一起。
+- 替换插件图标为全新的双层生日蛋糕（奶油花边 + 蜡烛光晕 + 彩色糖粒），设置页与向导标题加 🎂。
 
 ### v1.2.1
 

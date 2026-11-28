@@ -58,6 +58,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     private TextBox? _modelBox;
     private TextBox? _apiKeyBox;
     private NumericUpDown? _aiTimeoutBox;
+    private NumericUpDown? _maxTokensBox;
     private TextBox? _defaultBlessingBox;
     private CheckBox? _rainEnabledCheck;
     private Slider? _rainDurationSlider;
@@ -179,16 +180,16 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         var root = new StackPanel
         {
             Orientation = Orientation.Vertical,
-            Spacing = 4,
-            Margin = new Thickness(24, 16, 24, 24),
-            MaxWidth = 800,
+            Spacing = 10,
+            Margin = new Thickness(28, 18, 28, 28),
+            MaxWidth = 900,
             HorizontalAlignment = HorizontalAlignment.Left,
         };
 
         root.Children.Add(new TextBlock
         {
-            Text = "生日惊喜 BirthdayPlus",
-            FontSize = 22,
+            Text = "🎂 生日惊喜 BirthdayPlus",
+            FontSize = 24,
             FontWeight = FontWeight.Bold,
         });
 
@@ -202,8 +203,74 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             Margin = new Thickness(0, 0, 0, 6),
         });
 
-        // 1 · 触发与显示
-        root.Children.Add(SectionTitle("1 · 触发与显示"));
+        // 三组折叠面板：名单与时间 / AI / 特效，避免设置项散落一屏。
+        root.Children.Add(BuildRosterAndTimeGroup());
+        root.Children.Add(BuildAiModelGroup());
+        root.Children.Add(BuildEffectsGroup());
+
+        var saveRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Margin = new Thickness(0, 8, 0, 6),
+        };
+        var saveButton = MakeButton("保存并应用");
+        saveButton.Click += OnSaveClick;
+        var wizardButton = MakeButton("重新运行欢迎向导");
+        wizardButton.Click += OnRunWizardClick;
+        saveRow.Children.Add(saveButton);
+        saveRow.Children.Add(wizardButton);
+        root.Children.Add(saveRow);
+
+        _statusText = new TextBlock
+        {
+            Text = "",
+            FontSize = 12,
+            Foreground = Brushes.Gray,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 2, 0, 4),
+        };
+        root.Children.Add(_statusText);
+
+        root.Children.Add(Hint(
+            "配置文件：" + Path.Combine(_configFolder, BirthdayPlusSettings.FileName) +
+            "\n日志目录：" + Path.Combine(_configFolder, "logs")));
+
+        return new ScrollViewer
+        {
+            Content = root,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+    }
+
+    /// <summary>统一的折叠分组外观：加粗标题 + 内边距 + 默认展开。</summary>
+    private static Expander MakeGroup(string title, Control content)
+        => new()
+        {
+            Header = new TextBlock
+            {
+                Text = title,
+                FontSize = 15,
+                FontWeight = FontWeight.SemiBold,
+                Margin = new Thickness(2, 2, 0, 2),
+            },
+            Content = new Border
+            {
+                Child = content,
+                Padding = new Thickness(12, 8, 12, 10),
+            },
+            IsExpanded = true,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0, 0, 0, 6),
+        };
+
+    // ── 第一组：名单与时间 ──────────────────────────────────────────────────
+
+    private Control BuildRosterAndTimeGroup()
+    {
+        var panel = new StackPanel { Orientation = Orientation.Vertical, Spacing = 4 };
 
         _enabledCheck = new CheckBox
         {
@@ -211,9 +278,9 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             IsChecked = _settings.Enabled,
             Margin = new Thickness(0, 2, 0, 6),
         };
-        root.Children.Add(_enabledCheck);
+        panel.Children.Add(_enabledCheck);
 
-        root.Children.Add(FieldLabel("每天触发时间"));
+        panel.Children.Add(FieldLabel("每天触发时间"));
         var timeRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -228,9 +295,8 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             Foreground = Brushes.Gray,
             VerticalAlignment = VerticalAlignment.Center,
         });
-        root.Children.Add(timeRow);
-
-        root.Children.Add(Hint("默认 08:00。宿主需要保持运行；如果 08:00 时没开机，可在下面的「启动补查」里补一次。"));
+        panel.Children.Add(timeRow);
+        panel.Children.Add(Hint("默认 08:00。宿主需要保持运行；如果 08:00 时没开机，可在下面的「启动补查」里补一次。"));
 
         _catchUpCheck = new CheckBox
         {
@@ -238,7 +304,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             IsChecked = _settings.CatchUpOnStartup,
             Margin = new Thickness(0, 2, 0, 4),
         };
-        root.Children.Add(_catchUpCheck);
+        panel.Children.Add(_catchUpCheck);
 
         _hideEmptyCheck = new CheckBox
         {
@@ -246,14 +312,11 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             IsChecked = _settings.HideWhenNoBirthday,
             Margin = new Thickness(0, 0, 0, 6),
         };
-        root.Children.Add(_hideEmptyCheck);
+        panel.Children.Add(_hideEmptyCheck);
 
-        root.Children.Add(Divider());
+        panel.Children.Add(Divider());
 
-        // 2 · 名单
-        root.Children.Add(SectionTitle("2 · 生日名单"));
-
-        root.Children.Add(FieldLabel("名单文件名（相对插件配置目录）"));
+        panel.Children.Add(FieldLabel("名单文件名（相对插件配置目录）"));
         _dataFileBox = new TextBox
         {
             Text = _settings.DataFileName,
@@ -262,8 +325,8 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             Watermark = "birthday.json",
             Margin = new Thickness(0, 0, 0, 4),
         };
-        root.Children.Add(_dataFileBox);
-        root.Children.Add(Hint(
+        panel.Children.Add(_dataFileBox);
+        panel.Children.Add(Hint(
             "支持 .json 和 .csv。JSON 可以是数组或 {\"students\":[...]}；字段：name / birthday / tags。" +
             "CSV 表头：姓名,生日,性格标签。生日支持 11-27、11月27日、1999-11-27、1127。"));
 
@@ -279,7 +342,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         openButton.Click += OnOpenDataClick;
         dataButtons.Children.Add(reloadButton);
         dataButtons.Children.Add(openButton);
-        root.Children.Add(dataButtons);
+        panel.Children.Add(dataButtons);
 
         _dataStatusText = new TextBlock
         {
@@ -289,13 +352,12 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 6),
         };
-        root.Children.Add(_dataStatusText);
+        panel.Children.Add(_dataStatusText);
 
-        root.Children.Add(Divider());
+        panel.Children.Add(Divider());
 
-        // 3 · 名单导入与可视化编辑
-        root.Children.Add(SectionTitle("3 · 名单导入与可视化编辑"));
-        root.Children.Add(Hint(
+        panel.Children.Add(FieldLabel("导入与可视化编辑"));
+        panel.Children.Add(Hint(
             "支持 TXT / CSV / 剪贴板。分隔符可用逗号、空格、制表符、分号；每行格式：姓名 生日 标签1 标签2。" +
             "格式不对的行会提示「第 X 行格式错误」并自动跳过。导入或编辑后统一写回 birthday.json。"));
 
@@ -305,7 +367,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             IsChecked = false,
             Margin = new Thickness(0, 0, 0, 6),
         };
-        root.Children.Add(_importMergeCheck);
+        panel.Children.Add(_importMergeCheck);
 
         var importButtons = new StackPanel
         {
@@ -322,7 +384,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         importButtons.Children.Add(fileImportButton);
         importButtons.Children.Add(clipboardImportButton);
         importButtons.Children.Add(addStudentButton);
-        root.Children.Add(importButtons);
+        panel.Children.Add(importButtons);
 
         _importStatusText = new TextBlock
         {
@@ -332,7 +394,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 2),
         };
-        root.Children.Add(_importStatusText);
+        panel.Children.Add(_importStatusText);
 
         _importErrorText = new TextBlock
         {
@@ -342,7 +404,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 4),
         };
-        root.Children.Add(_importErrorText);
+        panel.Children.Add(_importErrorText);
 
         _rosterCountText = new TextBlock
         {
@@ -350,9 +412,9 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             FontWeight = FontWeight.SemiBold,
             Margin = new Thickness(0, 2, 0, 3),
         };
-        root.Children.Add(_rosterCountText);
+        panel.Children.Add(_rosterCountText);
 
-        root.Children.Add(BuildRosterTable());
+        panel.Children.Add(BuildRosterTable());
 
         _rosterSaveStatusText = new TextBlock
         {
@@ -362,15 +424,19 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 2, 0, 4),
         };
-        root.Children.Add(_rosterSaveStatusText);
-        root.Children.Add(Hint(
+        panel.Children.Add(_rosterSaveStatusText);
+        panel.Children.Add(Hint(
             "生日支持 11-27 / 11月27日 / 1999-11-27；标签用顿号或逗号分隔。" +
             "新增的空行不会写入 JSON；已有同学清空字段时，离开输入框会恢复上一个有效值。"));
 
-        root.Children.Add(Divider());
+        return MakeGroup("① 名单与时间配置", panel);
+    }
 
-        // 4 · AI
-        root.Children.Add(SectionTitle("4 · AI 赛博签文"));
+    // ── 第二组：AI 模型 ────────────────────────────────────────────────────
+
+    private Control BuildAiModelGroup()
+    {
+        var panel = new StackPanel { Orientation = Orientation.Vertical, Spacing = 4 };
 
         _aiEnabledCheck = new CheckBox
         {
@@ -378,9 +444,26 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             IsChecked = _settings.AiEnabled,
             Margin = new Thickness(0, 2, 0, 6),
         };
-        root.Children.Add(_aiEnabledCheck);
+        panel.Children.Add(_aiEnabledCheck);
 
-        root.Children.Add(FieldLabel("服务商预设（复用 QQ 调课同步插件的内置通讯录）"));
+        var aiButtons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Margin = new Thickness(0, 2, 0, 6),
+        };
+        var importButton = MakeButton("从 QQ 调课插件导入");
+        importButton.Click += OnImportClick;
+        var importAiIslandButton = MakeButton("从 AIIsland 导入配置");
+        importAiIslandButton.Click += OnImportAiIslandClick;
+        _testButton = MakeButton("测试 AI 祝福");
+        _testButton.Click += OnTestAiClick;
+        aiButtons.Children.Add(importButton);
+        aiButtons.Children.Add(importAiIslandButton);
+        aiButtons.Children.Add(_testButton);
+        panel.Children.Add(aiButtons);
+
+        panel.Children.Add(FieldLabel("服务商预设（可一键填充 Base URL / 模型）"));
         _aiPresetCombo = new ComboBox
         {
             ItemsSource = AiProviderPresets.All,
@@ -389,10 +472,9 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             Margin = new Thickness(0, 0, 0, 4),
         };
         _aiPresetCombo.SelectionChanged += (_, _) => OnPresetChanged();
-        root.Children.Add(_aiPresetCombo);
-        root.Children.Add(Hint("选预设只会填充 Base URL / 模型；Key 必须自己填，或点下面的「从 QQ 调课插件导入」。"));
+        panel.Children.Add(_aiPresetCombo);
 
-        root.Children.Add(FieldLabel("Base URL"));
+        panel.Children.Add(FieldLabel("Base URL"));
         _baseUrlBox = new TextBox
         {
             Width = 480,
@@ -400,9 +482,9 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             Watermark = "https://api.deepseek.com/v1",
             Margin = new Thickness(0, 0, 0, 4),
         };
-        root.Children.Add(_baseUrlBox);
+        panel.Children.Add(_baseUrlBox);
 
-        root.Children.Add(FieldLabel("模型名称"));
+        panel.Children.Add(FieldLabel("模型名称"));
         _modelBox = new TextBox
         {
             Width = 300,
@@ -410,9 +492,9 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             Watermark = "deepseek-chat",
             Margin = new Thickness(0, 0, 0, 4),
         };
-        root.Children.Add(_modelBox);
+        panel.Children.Add(_modelBox);
 
-        root.Children.Add(FieldLabel("API Key（只存本机 settings.json，不写日志）"));
+        panel.Children.Add(FieldLabel("API Key（只存本机 settings.json，不写日志）"));
         _apiKeyBox = new TextBox
         {
             Width = 480,
@@ -421,9 +503,25 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             Watermark = "sk-...",
             Margin = new Thickness(0, 0, 0, 4),
         };
-        root.Children.Add(_apiKeyBox);
+        panel.Children.Add(_apiKeyBox);
 
-        root.Children.Add(FieldLabel("AI 超时（秒）"));
+        panel.Children.Add(FieldLabel("最大输出 tokens（max_tokens）"));
+        _maxTokensBox = new NumericUpDown
+        {
+            Minimum = 0,
+            Maximum = 8192,
+            Increment = 64,
+            Value = _settings.AiMaxTokens,
+            FormatString = "0",
+            Width = 160,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 4),
+        };
+        panel.Children.Add(_maxTokensBox);
+        panel.Children.Add(Hint(
+            "默认 1024。如果使用推理模型（带思考链），建议调大此值；填 0 表示不传该参数，由模型自行决定。"));
+
+        panel.Children.Add(FieldLabel("AI 超时（秒）"));
         _aiTimeoutBox = new NumericUpDown
         {
             Minimum = 3,
@@ -435,10 +533,10 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             HorizontalAlignment = HorizontalAlignment.Left,
             Margin = new Thickness(0, 0, 0, 4),
         };
-        root.Children.Add(_aiTimeoutBox);
-        root.Children.Add(Hint("默认 8 秒。超时、断网、Key 错误都会静默回退本地文案，不会弹红错。"));
+        panel.Children.Add(_aiTimeoutBox);
+        panel.Children.Add(Hint("默认 8 秒。超时、断网、Key 错误都会静默回退本地文案，不会弹红错。"));
 
-        root.Children.Add(FieldLabel("本地兜底祝福（{name} 会替换成学生姓名）"));
+        panel.Children.Add(FieldLabel("本地兜底祝福（{name} 会替换成学生姓名）"));
         _defaultBlessingBox = new TextBox
         {
             Text = _settings.DefaultBlessing,
@@ -447,29 +545,16 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             Watermark = "祝{name}同学生日快乐，今日运势大吉！",
             Margin = new Thickness(0, 0, 0, 4),
         };
-        root.Children.Add(_defaultBlessingBox);
+        panel.Children.Add(_defaultBlessingBox);
 
-        var aiButtons = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Margin = new Thickness(0, 2, 0, 4),
-        };
-        var importButton = MakeButton("从 QQ 调课插件导入");
-        importButton.Click += OnImportClick;
-        var importAiIslandButton = MakeButton("从 AIIsland 导入配置");
-        importAiIslandButton.Click += OnImportAiIslandClick;
-        _testButton = MakeButton("测试 AI 祝福");
-        _testButton.Click += OnTestAiClick;
-        aiButtons.Children.Add(importButton);
-        aiButtons.Children.Add(importAiIslandButton);
-        aiButtons.Children.Add(_testButton);
-        root.Children.Add(aiButtons);
+        return MakeGroup("② AI 模型配置", panel);
+    }
 
-        root.Children.Add(Divider());
+    // ── 第三组：特效与开关 ──────────────────────────────────────────────────
 
-        // 5 · 特效
-        root.Children.Add(SectionTitle("5 · 蛋糕雨特效"));
+    private Control BuildEffectsGroup()
+    {
+        var panel = new StackPanel { Orientation = Orientation.Vertical, Spacing = 4 };
 
         _rainEnabledCheck = new CheckBox
         {
@@ -477,9 +562,9 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             IsChecked = _settings.CakeRainEnabled,
             Margin = new Thickness(0, 2, 0, 6),
         };
-        root.Children.Add(_rainEnabledCheck);
+        panel.Children.Add(_rainEnabledCheck);
 
-        root.Children.Add(FieldLabel("特效持续时间"));
+        panel.Children.Add(FieldLabel("特效持续时间"));
         var durationRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -512,51 +597,15 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         };
         durationRow.Children.Add(_rainDurationSlider);
         durationRow.Children.Add(_durationLabel);
-        root.Children.Add(durationRow);
-        root.Children.Add(Hint("3–10 秒。结束后立即停止计时器、清空 Canvas、关闭透明窗口并释放引用，绝不留驻内存。"));
+        panel.Children.Add(durationRow);
+        panel.Children.Add(Hint("3–10 秒。结束后立即停止计时器、清空 Canvas、关闭透明窗口并释放引用，绝不留驻内存。"));
 
         var previewButton = MakeButton("立即预览（AI + 蛋糕雨）");
         previewButton.Click += OnPreviewClick;
-        previewButton.Margin = new Thickness(0, 4, 0, 6);
-        root.Children.Add(previewButton);
+        previewButton.Margin = new Thickness(0, 4, 0, 2);
+        panel.Children.Add(previewButton);
 
-        root.Children.Add(Divider());
-
-        // 6 · 保存
-        var saveRow = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Margin = new Thickness(0, 4, 0, 6),
-        };
-        var saveButton = MakeButton("保存并应用");
-        saveButton.Click += OnSaveClick;
-        var wizardButton = MakeButton("重新运行欢迎向导");
-        wizardButton.Click += OnRunWizardClick;
-        saveRow.Children.Add(saveButton);
-        saveRow.Children.Add(wizardButton);
-        root.Children.Add(saveRow);
-
-        _statusText = new TextBlock
-        {
-            Text = "",
-            FontSize = 12,
-            Foreground = Brushes.Gray,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 2, 0, 4),
-        };
-        root.Children.Add(_statusText);
-
-        root.Children.Add(Hint(
-            "配置文件：" + Path.Combine(_configFolder, BirthdayPlusSettings.FileName) +
-            "\n日志目录：" + Path.Combine(_configFolder, "logs")));
-
-        return new ScrollViewer
-        {
-            Content = root,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-        };
+        return MakeGroup("③ 特效与开关", panel);
     }
 
     // ── 名单表格与导入 ──────────────────────────────────────────────────────
@@ -1358,6 +1407,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             if (_modelBox is not null) _modelBox.Text = _settings.AiModel;
             if (_apiKeyBox is not null) _apiKeyBox.Text = _settings.AiApiKey;
             if (_aiTimeoutBox is not null) _aiTimeoutBox.Value = _settings.AiTimeoutSeconds;
+            if (_maxTokensBox is not null) _maxTokensBox.Value = _settings.AiMaxTokens;
             if (_defaultBlessingBox is not null) _defaultBlessingBox.Text = _settings.DefaultBlessing;
 
             if (_aiPresetCombo is not null)
@@ -1434,6 +1484,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         if (_modelBox is not null) _settings.AiModel = _modelBox.Text ?? _settings.AiModel;
         if (_apiKeyBox is not null) _settings.AiApiKey = _apiKeyBox.Text ?? _settings.AiApiKey;
         if (_aiTimeoutBox?.Value is decimal timeout) _settings.AiTimeoutSeconds = (int)timeout;
+        if (_maxTokensBox?.Value is decimal maxTokens) _settings.AiMaxTokens = (int)maxTokens;
         if (_defaultBlessingBox is not null) _settings.DefaultBlessing = _defaultBlessingBox.Text ?? _settings.DefaultBlessing;
 
         if (_rainEnabledCheck is not null) _settings.CakeRainEnabled = _rainEnabledCheck.IsChecked ?? _settings.CakeRainEnabled;

@@ -46,6 +46,13 @@ public sealed class BirthdayPlusSettings
     public string AiApiKey { get; set; } = "";
     public string AiBaseUrl { get; set; } = "";
     public string AiModel { get; set; } = "";
+
+    /// <summary>
+    /// 单次请求最大输出 token。默认 1024；设为 0 表示不传该参数，由模型自行决定。
+    /// 推理模型（带思考链）建议调大，否则 token 会被 reasoning_content 吃光、正文为空。
+    /// </summary>
+    public int AiMaxTokens { get; set; } = 1024;
+
     public int AiTimeoutSeconds { get; set; } = 8;
 
     /// <summary>AI 不可用时的本地兜底文案，{name} 会替换成学生姓名。</summary>
@@ -102,6 +109,7 @@ public sealed class BirthdayPlusSettings
 
         CakeRainDurationSeconds = Math.Clamp(CakeRainDurationSeconds, 3, 10);
         AiTimeoutSeconds = Math.Clamp(AiTimeoutSeconds, 3, 20);
+        AiMaxTokens = AiMaxTokens <= 0 ? 0 : Math.Clamp(AiMaxTokens, 64, 8192);
 
         AiApiKey = (AiApiKey ?? string.Empty).Trim();
         AiBaseUrl = AiProviderPresets.NormalizeBaseUrl(AiBaseUrl);

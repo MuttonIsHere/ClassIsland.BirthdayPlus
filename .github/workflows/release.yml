@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag, for example v1.2.1"
+        description: "Release tag, for example v1.2.2"
         required: true
-        default: "v1.2.1"
+        default: "v1.2.2"
 
 permissions:
   contents: write
@@ -75,9 +75,11 @@ jobs:
           body: |
             ClassIsland 班级生日惊喜组件 **BirthdayPlus ${{ env.CIPX_VERSION }}**。
 
-            - **修复智谱 HTTP 400**：`temperature` 由 1.15 改为 0.9，同时落在 OpenAI [0,2] 与智谱 [0,1] 合法区间，换任何兼容接口都不再被拒
-            - **请求体回归标准 OpenAI 格式**：`model` / `messages` / `temperature` / `max_tokens` / `stream` 五个通用字段
-            - **错误信息可诊断**：失败时带上服务端 `error.message` 与 endpoint，不再只显示一个模糊的 HTTP 码
+            - **推理模型不再截断**：`max_tokens` 默认 1024；正文为空时先从 `reasoning_content` 挖答案，仍无则自动重试一次（翻倍 + 强制只输出答案）
+            - **自定义 max_tokens**：设置页可填 0–8192，填 0 表示不传、交给模型自行决定
+            - **设置页三组折叠**：名单与时间 / AI 模型 / 特效与开关，设置项不再散落一屏
+            - **全新生日蛋糕图标**：重绘双层奶油蛋糕 + 蜡烛图标，标题加 🎂
+            - **修复智谱 HTTP 400**：`temperature` 固定 0.9，同时满足 OpenAI [0,2] 与智谱 [0,1]
             - **新手欢迎向导**：首次启动弹三步向导——导入名单 → 配置 AI → 设置时间，一步到位
             - **一键复用 AIIsland**：自动读取本机 AIIsland（ClassIsland.AISmartClass）的接口 / Key / 模型
             - **模型名智能归一**：`vendor/model` 路由型 ID 保持原样只去空格，其余强制小写

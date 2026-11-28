@@ -69,16 +69,28 @@ public sealed class WelcomeWizardWindow : Window
         _state = state;
         _configFolder = configFolder;
 
-        Title = "生日惊喜 · 欢迎向导";
-        Width = 660;
-        Height = 560;
+        Title = "🎂 生日惊喜 · 欢迎向导";
+        Width = 720;
+        Height = 620;
         CanResize = false;
         Topmost = true;
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        _title = new TextBlock { FontSize = 20, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap };
-        _subtitle = new TextBlock { FontSize = 12, Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap };
+        _title = new TextBlock
+        {
+            FontSize = 22,
+            FontWeight = FontWeight.Bold,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
+        };
+        _subtitle = new TextBlock
+        {
+            FontSize = 12,
+            Foreground = Brushes.Gray,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
+        };
 
         _body = new ContentControl { Margin = new Thickness(0, 6, 0, 6) };
 
@@ -136,8 +148,9 @@ public sealed class WelcomeWizardWindow : Window
         var indicatorBar = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            Margin = new Thickness(0, 0, 0, 10),
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 0, 0, 18),
         };
         for (var i = 0; i < StepCount; i++)
         {
@@ -156,15 +169,21 @@ public sealed class WelcomeWizardWindow : Window
             });
         }
 
-        var header = new StackPanel { Spacing = 2 };
+        var header = new StackPanel
+        {
+            Spacing = 6,
+            MaxWidth = 600,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
         header.Children.Add(_title);
         header.Children.Add(_subtitle);
 
         var footer = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 8,
+            Spacing = 10,
             HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 16, 0, 0),
         };
         footer.Children.Add(_skipButton);
         footer.Children.Add(_backButton);
@@ -173,7 +192,9 @@ public sealed class WelcomeWizardWindow : Window
         var grid = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,Auto"),
-            Margin = new Thickness(24, 20, 24, 20),
+            Margin = new Thickness(40, 30, 40, 24),
+            MaxWidth = 660,
+            HorizontalAlignment = HorizontalAlignment.Center,
         };
         Grid.SetRow(indicatorBar, 0);
         grid.Children.Add(indicatorBar);
@@ -188,7 +209,9 @@ public sealed class WelcomeWizardWindow : Window
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             },
-            Margin = new Thickness(0, 8, 0, 8),
+            Margin = new Thickness(0, 14, 0, 14),
+            MaxWidth = 600,
+            HorizontalAlignment = HorizontalAlignment.Center,
         };
         Grid.SetRow(bodyBorder, 2);
         grid.Children.Add(bodyBorder);
@@ -268,7 +291,7 @@ public sealed class WelcomeWizardWindow : Window
         _title.Text = "第一步 · 导入生日名单";
         _subtitle.Text = "把你班的同学名单导进来：支持 TXT / CSV / 剪贴板，也可以先用示例名单试试效果。";
 
-        var panel = new StackPanel { Spacing = 6 };
+        var panel = new StackPanel { Spacing = 8 };
 
         panel.Children.Add(Hint(
             "每行格式：姓名 生日 标签1 标签2。生日支持 11-27、11月27日、1999-11-27；" +
@@ -433,7 +456,7 @@ public sealed class WelcomeWizardWindow : Window
         _title.Text = "第二步 · 配置 AI 赛博签文";
         _subtitle.Text = "接入任意 OpenAI 兼容接口；失败自动回退本地文案，不弹错、不卡顿。可以一键复用已装插件的配置。";
 
-        var panel = new StackPanel { Spacing = 4 };
+        var panel = new StackPanel { Spacing = 6 };
 
         var importRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 4) };
         var qqButton = MakeButton("从 QQ 调课插件导入");
@@ -617,7 +640,7 @@ public sealed class WelcomeWizardWindow : Window
         _title.Text = "第三步 · 设置触发时间";
         _subtitle.Text = "每天到这个时间才读取名单并调用 AI；平时安静待机，不耗资源。";
 
-        var panel = new StackPanel { Spacing = 6 };
+        var panel = new StackPanel { Spacing = 10 };
 
         _enabledCheck = new CheckBox
         {
