@@ -24,6 +24,7 @@ public sealed class BirthdayScheduler : BackgroundService
     private readonly BirthdayState _state;
     private readonly BirthdayCacheStore _cache;
     private readonly CakeRainService _rain;
+    private readonly FireworksService _fireworks;
 
     private DateOnly? _lastRunDate;
     private int _busy;
@@ -35,7 +36,8 @@ public sealed class BirthdayScheduler : BackgroundService
         AiBlessingService ai,
         BirthdayState state,
         BirthdayCacheStore cache,
-        CakeRainService rain)
+        CakeRainService rain,
+        FireworksService fireworks)
     {
         _settings = settings;
         _repository = repository;
@@ -43,6 +45,7 @@ public sealed class BirthdayScheduler : BackgroundService
         _state = state;
         _cache = cache;
         _rain = rain;
+        _fireworks = fireworks;
     }
 
     public bool IsBusy => Volatile.Read(ref _busy) != 0;
@@ -137,9 +140,9 @@ public sealed class BirthdayScheduler : BackgroundService
             // 预览只改内存状态，不写 state-cache.json。
             _state.Update(today, todays, wishes, isDemo, DateTime.Now);
 
-            if (_settings.CakeRainEnabled)
+            if (_settings.EffectsEnabled)
             {
-                await PlayRainAsync();
+                await PlayEffectAsync();
             }
 
             if (isDemo)
@@ -295,9 +298,9 @@ public sealed class BirthdayScheduler : BackgroundService
             _state.Update(today, todays, wishes, false, DateTime.Now);
             _cache.Save(_state.Snapshot());
 
-            if (playEffect && _settings.CakeRainEnabled)
+            if (playEffect)
             {
-                await PlayRainAsync();
+                await PlayEffectAsync();
             }
 
             var aiCount = wishes.Count(w => w.FromAi);
@@ -320,35 +323,55 @@ public sealed class BirthdayScheduler : BackgroundService
         }
     }
 
-    private async Task PlayRainAsync()
+    /// <summary>
+    /// 按用户选择的模式播放特效，并在播放前做一次内存守门：
+    ///   炸屏（&lt;500MB 降级为蛋糕雨）→ 蛋糕雨（&lt;300MB 直接跳过）→ 只显示文字。
+    /// </summary>
+    private async Task PlayEffectAsync()
     {
         try
         {
-            var seconds = Math.Clamp(_settings.CakeRainDurationSeconds, 3, 10);
-
-            // 每次播放前读一次可用内存：内存吃紧就跳过 / 降频，绝不让特效把一体机拖死。
-            var plan = PerformanceGuard.Resolve(
-                SystemMemory.GetAvailableBytes(),
-                _settings.AutoDowngradeOnLowMemory,
-                _settings.CakeRainFps);
-
-            if (plan.SkipEffect)
+            if (!_settings.EffectsEnabled || _settings.EffectMode == EffectMode.None)
             {
-                PluginLog.Warn("蛋糕雨已跳过：" + plan.Reason);
+                PluginLog.Info("生日特效已关闭（总开关或模式为「关闭所有特效」），只显示祝福文字");
                 return;
             }
 
-            if (!string.IsNullOrEmpty(plan.Reason))
+            // 每次播放前读一次可用内存：内存吃紧就降级，绝不让特效把一体机拖死。
+            var plan = PerformanceGuard.ResolveMode(
+                _settings.EffectMode,
+                _settings.AutoDowngradeOnLowMemory ? SystemMemory.GetAvailableBytes() : -1,
+                _settings.AutoDowngradeOnLowMemory,
+                _settings.CakeRainFps);
+
+            if (!string.IsNullOrWhiteSpace(plan.Reason))
             {
-                PluginLog.Info("蛋糕雨降级：" + plan.Reason);
+                PluginLog.Info("特效降级：" + plan.Reason);
             }
 
-            await Dispatcher.UIThread.InvokeAsync(() => _rain.Play(seconds, plan.Fps));
+            switch (plan.Mode)
+            {
+                case EffectMode.Fireworks:
+                    var text = _state.Snapshot().CelebrationText;
+                    var fireworksSeconds = _settings.FireworksDurationSeconds;
+                    await Dispatcher.UIThread.InvokeAsync(() => _fireworks.Play(fireworksSeconds, text));
+                    break;
+
+                case EffectMode.CakeRain:
+                    var seconds = Math.Clamp(_settings.CakeRainDurationSeconds, 3, 10);
+                    var fps = plan.Fps;
+                    await Dispatcher.UIThread.InvokeAsync(() => _rain.Play(seconds, fps));
+                    break;
+
+                default:
+                    PluginLog.Info("生日特效已跳过：" + plan.Reason);
+                    break;
+            }
         }
         catch (Exception ex)
         {
             // 特效永远只是锦上添花：失败只记日志，绝不能影响祝福上屏。
-            PluginLog.Warn("蛋糕雨播放失败（已忽略）：" + ex.GetType().Name);
+            PluginLog.Warn("生日特效播放失败（已忽略）：" + ex.GetType().Name);
         }
     }
 

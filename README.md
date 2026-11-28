@@ -40,7 +40,10 @@
 - **坏行不崩溃**：格式错误的行自动跳过，并提示「第 X 行格式错误」。
 - **AI 专属签文**：兼容任意 OpenAI 风格的 `/chat/completions` 接口，默认限制 30 字。
 - **接口防呆**：Base URL 已含 `/chat/completions` 时不会重复拼接；模型名自动 `Trim` + 小写。
-- **轻量蛋糕雨**：透明置顶 Avalonia 窗口 + Canvas，固定 24 个 Emoji `TextBlock`，约 30fps，结束即销毁。
+- **全屏炸屏特效**：透明置顶全屏窗口 + 自绘 `DrawingContext`，中心冲击波 + 200 个粒子三波爆发，
+  大屏底层暗化 76%，文字从高斯模糊到清晰地 Q 弹放大。
+- **三种特效模式**：全屏炸屏 / 轻量蛋糕雨 / 关闭所有特效；页面顶部「启用生日特效」总开关，上课一键静音。
+- **轻量蛋糕雨**：透明置顶 Avalonia 窗口 + Canvas，固定 24 个 Emoji `TextBlock`，30/60/120fps 可选，结束即销毁。
 - **两种名单格式**：`birthday.json` / `birthday.csv`，支持姓名、生日月日、性格标签。
 - **失败静默回退**：AI 未配置、超时、断网、限流、Key 错误，一律显示本地兜底祝福，不弹红错、不卡宿主。
 - **手动预览**：点击主界面卡片，或在设置页点「立即预览」，即可测试 AI 与蛋糕雨。
@@ -97,7 +100,7 @@
 └── logs/              # 插件日志
 ```
 
-确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.2.3.0)`；
+确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.2.4.0)`；
 插件日志在 `data/Config/Plugins/mutton.birthdayplus/logs/birthdayplus-yyyyMMdd.log`。
 
 ### 添加组件
@@ -263,10 +266,12 @@ AIIsland 的 `endpoint` 已是完整的 `.../chat/completions` 地址，导入�
 | 名单表格 | — | 直接编辑姓名 / 生日（YYYY-MM-DD 或 MM-DD）/ 标签；新增、删除；自动保存 |
 | 最大输出 tokens | 1024 | 0–8192；填 0 = 不传；推理模型建议调大 |
 | AI 超时 | 8 秒 | 3–20 秒 |
-| 蛋糕雨 | 开 | 透明置顶 Canvas，24 个 Emoji |
+| 启用生日特效（总开关） | 开 | 关闭后任何模式都不播放，只显示文字卡片；上课一键静音 |
+| 特效模式 | 全屏炸屏 | 全屏炸屏 / 轻量蛋糕雨 / 关闭所有特效 |
+| 全屏炸屏时长 | 8 秒 | 5 / 8 / 10 秒三档 |
 | 蛋糕雨帧率 | 60 fps | 30 / 60 / 120 三档，默认 60 |
-| 智能降级 | 开 | 播放前检测可用内存：< 300MB 跳过特效，300–600MB 降到 30fps |
-| 特效持续时间 | 5 秒 | 3–10 秒滑块 |
+| 智能降级 | 开 | 播放前检测可用内存：< 300MB 跳过所有特效；300–500MB 炸屏降级为蛋糕雨（30fps） |
+| 蛋糕雨持续时间 | 5 秒 | 3–10 秒滑块 |
 | 欢迎向导 | 首次启动弹一次 | 三步：导入名单 → 配置 AI → 设置时间；完成或跳过后不再自动弹，设置页可手动重开 |
 
 ## 性能设计
@@ -274,13 +279,14 @@ AIIsland 的 `endpoint` 已是完整的 `.../chat/completions` 地址，导入�
 项目刻意把性能红线写进实现，而不是靠“应该不卡”：
 
 - **调度**：`PeriodicTimer` 每 20 秒只做一次时间比较；未到触发点不读文件、不联网。
-- **蛋糕雨**：固定 24 个 `TextBlock`，每个只有一个 `TranslateTransform`；33ms `DispatcherTimer`（约 30fps）。
+- **全屏炸屏**：自绘 `DrawingContext`，粒子固定 200 个、数组预分配；画笔按 6 色 × 8 档亮度预创建，逐帧零分配；60fps 驱动，5/8/10 秒后停表、清空粒子、关窗。
+- **蛋糕雨**：固定 24 个 `TextBlock`，每个只有一个 `TranslateTransform`；`DispatcherTimer` 按 30/60/120fps 驱动。
 - **收场**：到时立即 `Stop()` → 停表、退订事件、`Canvas.Children.Clear()`、`window.Content = null`、
   `window.Close()`，并丢弃全部元素引用。
 - **名单解析**：`StreamReader.ReadLine` 逐行读取，手写正则 / `string.Split`；不一次性加载大文件，不引用 Excel 解析库。
 - **无重型依赖**：不引入粒子引擎、不写 GPU 着色器、不加第三方渲染库。
 - **帧率可调**：蛋糕雨 `DispatcherTimer` 间隔按 30 / 60 / 120fps 切换（默认 60fps），逐帧用真实 `elapsed` 计算位移，改帧率不影响下落速度。
-- **智能降级**：每次播放前用 `GlobalMemoryStatusEx` 读系统可用物理内存；低于 300MB 直接跳过特效，300–600MB 自动降到 30fps；读不到时不判断。
+- **智能降级**：每次播放前用 `GlobalMemoryStatusEx` 读系统可用物理内存；低于 300MB 跳过所有特效，300–500MB 把全屏炸屏降级为轻量蛋糕雨（30fps）；读不到时不判断。
 - **AI**：串行调用 + 超时；失败只写本地日志，不阻塞 UI 线程。
 - **缓存**：当日结果写入 `state-cache.json`，宿主重启不会重复烧 token。
 
@@ -303,7 +309,7 @@ bin/Release/net8.0/BirthdayPlus.dll
 
 ```bash
 cd bin/Release/net8.0
-zip -9 ../../../dist/BirthdayPlus-1.2.3.cipx \
+zip -9 ../../../dist/BirthdayPlus-1.2.4.cipx \
   BirthdayPlus.dll BirthdayPlus.pdb BirthdayPlus.deps.json \
   BirthdayPlus.runtimeconfig.json manifest.yml icon.png README.md birthday.sample.json
 ```
@@ -316,7 +322,7 @@ Release、按 tag 生成 `BirthdayPlus-<version>.cipx`。也可以在 Actions �
 ```text
 BirthdayPlus/
 ├── Components/          # 主界面生日卡片
-├── Effects/             # 透明置顶蛋糕雨
+├── Effects/             # 全屏炸屏 + 轻量蛋糕雨
 ├── Models/              # 名单、祝福、快照模型
 ├── Services/            # 名单读取、容错导入解析、AI 导入器、调度、状态、日志、首启向导服务
 ├── Settings/            # 配置模型、设置页、欢迎向导窗口
@@ -347,10 +353,19 @@ BirthdayPlus/
 
 ## 更新日志
 
+### v1.2.4
+
+- **新增全屏炸屏特效**：透明置顶全屏窗口 + 自绘 `DrawingContext`，中心高光冲击波、200 个粒子三波爆发、拖尾渲染，大屏底层暗化 76%。
+- **文字 Q 弹动画**：中央祝福从 `BlurEffect` 高斯模糊到清晰，`ScaleTransform` 带 `EaseOutBack` 回弹放大。
+- **三种特效模式**：全屏炸屏 / 轻量蛋糕雨 / 关闭所有特效，设置页下拉切换；页面顶部新增「启用生日特效」总开关，上课一键静音。
+- **炸屏时长可选**：5 / 8 / 10 秒，到时立即清空粒子、关闭窗口并释放引用。
+- 新增「性能吃紧时自动降级 / 关闭特效」开关，默认开启。
+- 每次播放前检测系统可用物理内存：低于 300MB 跳过所有特效、只显示祝福文字；300–500MB 把全屏炸屏降级为轻量蛋糕雨（30fps）。
+- 旧版配置（无 `EffectMode` 字段）自动迁移：原来开蛋糕雨就保持蛋糕雨，原来关掉就保持关闭，升级不突袭。
+
 ### v1.2.3
 
-- 蛋糕雨帧率可配置：30 / 60 / 120 fps 三档，默认 60fps（设置页「③ 特效与开关」）。
-- 新增「性能吃紧时自动降频 / 关闭特效」开关，默认开启。
+- 蛋糕雨帧率可配置：30 / 60 / 120 fps 三档，默认 60fps。
 - 每次播放前检测系统可用物理内存：低于 300MB 直接跳过蛋糕雨、只显示祝福文字；300–600MB 自动降到 30fps。
 - 内存读取失败或非 Windows 时不降级，保持用户选择的帧率。
 - 支持完整出生年月日：`YYYY-MM-DD` / `YYYY/MM/DD` / `1999年11月27日`，自动计算实足年龄（今年生日未到自动减 1，兼容 2/29 闰年边界）。

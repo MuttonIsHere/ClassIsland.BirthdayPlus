@@ -662,8 +662,8 @@ public sealed class WelcomeWizardWindow : Window
 
         _rainCheck = new CheckBox
         {
-            Content = "有寿星时全屏飘落蛋糕雨（透明置顶，30fps，几秒后自动收场）",
-            IsChecked = _settings.CakeRainEnabled,
+            Content = "有寿星时播放生日特效（默认全屏炸屏，可在设置页切换为蛋糕雨或一键静音）",
+            IsChecked = _settings.EffectsEnabled,
         };
         panel.Children.Add(_rainCheck);
 
@@ -713,7 +713,7 @@ public sealed class WelcomeWizardWindow : Window
 
                 if (_enabledCheck is not null) _settings.Enabled = _enabledCheck.IsChecked ?? _settings.Enabled;
                 if (_catchUpCheck is not null) _settings.CatchUpOnStartup = _catchUpCheck.IsChecked ?? _settings.CatchUpOnStartup;
-                if (_rainCheck is not null) _settings.CakeRainEnabled = _rainCheck.IsChecked ?? _settings.CakeRainEnabled;
+                if (_rainCheck is not null) _settings.EffectsEnabled = _rainCheck.IsChecked ?? _settings.EffectsEnabled;
 
                 if (_timePicker?.SelectedTime is TimeSpan selected)
                 {

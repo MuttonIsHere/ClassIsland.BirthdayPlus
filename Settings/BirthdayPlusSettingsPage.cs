@@ -60,7 +60,9 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     private NumericUpDown? _aiTimeoutBox;
     private NumericUpDown? _maxTokensBox;
     private TextBox? _defaultBlessingBox;
-    private CheckBox? _rainEnabledCheck;
+    private CheckBox? _effectsEnabledCheck;
+    private ComboBox? _effectModeCombo;
+    private ComboBox? _fireworksDurationCombo;
     private Slider? _rainDurationSlider;
     private TextBlock? _durationLabel;
     private ComboBox? _cakeFpsCombo;
@@ -203,6 +205,24 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             Foreground = Brushes.Gray,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 6),
+        });
+
+        // 顶部总开关：上课 / 考试时一键静音，不必展开任何折叠组。
+        _effectsEnabledCheck = new CheckBox
+        {
+            Content = "启用生日特效（总开关，上课时一键静音）",
+            IsChecked = _settings.EffectsEnabled,
+            FontSize = 15,
+            FontWeight = FontWeight.SemiBold,
+        };
+        root.Children.Add(new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#14FF6B9D")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#44FF6B9D")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14, 9, 14, 9),
+            Child = _effectsEnabledCheck,
         });
 
         // 三组折叠面板：名单与时间 / AI / 特效，避免设置项散落一屏。
@@ -559,15 +579,39 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     {
         var panel = new StackPanel { Orientation = Orientation.Vertical, Spacing = 4 };
 
-        _rainEnabledCheck = new CheckBox
+        panel.Children.Add(FieldLabel("特效模式"));
+        _effectModeCombo = new ComboBox
         {
-            Content = "启用蛋糕雨（透明置顶 Canvas，24 个 Emoji，30fps）",
-            IsChecked = _settings.CakeRainEnabled,
-            Margin = new Thickness(0, 2, 0, 6),
+            ItemsSource = new[]
+            {
+                "全屏炸屏（高配机首选，最炫酷）",
+                "轻量蛋糕雨（纯 Emoji，不耗显存）",
+                "关闭所有特效（只弹极简文字卡片）",
+            },
+            SelectedIndex = (int)_settings.EffectMode,
+            MinWidth = 340,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 4),
         };
-        panel.Children.Add(_rainEnabledCheck);
+        panel.Children.Add(_effectModeCombo);
+        panel.Children.Add(Hint("全屏炸屏会暗化整块大屏，中央爆发冲击波与 200 个粒子，文字从模糊到清晰地 Q 弹放大。"));
+        panel.Children.Add(Hint("一体机偏弱时选「轻量蛋糕雨」；顶部「启用生日特效」总开关关闭后，任何模式都不会播放。"));
 
-        panel.Children.Add(FieldLabel("特效持续时间"));
+        panel.Children.Add(FieldLabel("全屏炸屏时长"));
+        _fireworksDurationCombo = new ComboBox
+        {
+            ItemsSource = new[] { "5 秒（速战速决）", "8 秒（推荐）", "10 秒（拉满）" },
+            SelectedIndex = FireworksDurationToIndex(_settings.FireworksDurationSeconds),
+            MinWidth = 220,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 4),
+        };
+        panel.Children.Add(_fireworksDurationCombo);
+        panel.Children.Add(Hint("时间一到立刻停表、清空粒子、关闭透明窗口并释放引用，绝不留驻内存。"));
+
+        panel.Children.Add(Divider());
+
+        panel.Children.Add(FieldLabel("蛋糕雨持续时间"));
         var durationRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -601,7 +645,6 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         durationRow.Children.Add(_rainDurationSlider);
         durationRow.Children.Add(_durationLabel);
         panel.Children.Add(durationRow);
-        panel.Children.Add(Hint("3–10 秒。结束后立即停止计时器、清空 Canvas、关闭透明窗口并释放引用，绝不留驻内存。"));
 
         panel.Children.Add(FieldLabel("蛋糕雨帧率"));
         _cakeFpsCombo = new ComboBox
@@ -617,19 +660,20 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
 
         _autoDowngradeCheck = new CheckBox
         {
-            Content = "性能吃紧时自动降频 / 关闭特效（可用内存低于 300MB 时只显示祝福文字）",
+            Content = "性能吃紧时自动降级 / 关闭特效",
             IsChecked = _settings.AutoDowngradeOnLowMemory,
-            Margin = new Thickness(0, 2, 0, 4),
+            Margin = new Thickness(0, 6, 0, 4),
         };
         panel.Children.Add(_autoDowngradeCheck);
-        panel.Children.Add(Hint("每次播放前检测系统可用内存：低于 300MB 直接跳过；300–600MB 自动降到 30fps。"));
+        panel.Children.Add(Hint("每次播放前检测系统可用内存：低于 500MB 时全屏炸屏自动降级为轻量蛋糕雨；低于 300MB 时连雨都不下，只显示祝福文字。"));
 
-        var previewButton = MakeButton("立即预览（AI + 蛋糕雨）");
+        var previewButton = MakeButton("立即预览（AI + 特效）");
         previewButton.Click += OnPreviewClick;
         previewButton.Margin = new Thickness(0, 4, 0, 2);
         panel.Children.Add(previewButton);
+        panel.Children.Add(Hint("预览会按当前选择的模式播放，同样受内存守门与总开关约束。"));
 
-        return MakeGroup("③ 特效与开关", panel);
+        return MakeGroup("③ 特效与模式", panel);
     }
 
     // ── 名单表格与导入 ──────────────────────────────────────────────────────
@@ -1406,6 +1450,20 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     };
 
     /// <summary>帧率 <-> 下拉索引：30 / 60 / 120 三档，默认 60。</summary>
+    private static int FireworksDurationToIndex(int seconds) => seconds switch
+    {
+        5 => 0,
+        10 => 2,
+        _ => 1,
+    };
+
+    private static int IndexToFireworksDuration(int index) => index switch
+    {
+        0 => 5,
+        2 => 10,
+        _ => 8,
+    };
+
     private static int FpsToIndex(int fps) => fps switch
     {
         120 => 2,
@@ -1464,7 +1522,9 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
                     ?? (string.IsNullOrWhiteSpace(_settings.AiBaseUrl) ? AiProviderPresets.Custom : null);
             }
 
-            if (_rainEnabledCheck is not null) _rainEnabledCheck.IsChecked = _settings.CakeRainEnabled;
+            if (_effectsEnabledCheck is not null) _effectsEnabledCheck.IsChecked = _settings.EffectsEnabled;
+            if (_effectModeCombo is not null) _effectModeCombo.SelectedIndex = (int)_settings.EffectMode;
+            if (_fireworksDurationCombo is not null) _fireworksDurationCombo.SelectedIndex = FireworksDurationToIndex(_settings.FireworksDurationSeconds);
             if (_rainDurationSlider is not null) _rainDurationSlider.Value = _settings.CakeRainDurationSeconds;
             if (_durationLabel is not null) _durationLabel.Text = $"{_settings.CakeRainDurationSeconds} 秒";
             if (_cakeFpsCombo is not null) _cakeFpsCombo.SelectedIndex = FpsToIndex(_settings.CakeRainFps);
@@ -1536,7 +1596,13 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         if (_maxTokensBox?.Value is decimal maxTokens) _settings.AiMaxTokens = (int)maxTokens;
         if (_defaultBlessingBox is not null) _settings.DefaultBlessing = _defaultBlessingBox.Text ?? _settings.DefaultBlessing;
 
-        if (_rainEnabledCheck is not null) _settings.CakeRainEnabled = _rainEnabledCheck.IsChecked ?? _settings.CakeRainEnabled;
+        if (_effectsEnabledCheck is not null) _settings.EffectsEnabled = _effectsEnabledCheck.IsChecked ?? _settings.EffectsEnabled;
+        if (_effectModeCombo is not null) _settings.EffectMode = (EffectMode)Math.Clamp(_effectModeCombo.SelectedIndex, 0, 2);
+        if (_fireworksDurationCombo is not null) _settings.FireworksDurationSeconds = IndexToFireworksDuration(_fireworksDurationCombo.SelectedIndex);
+
+        // 旧字段与新模式保持一致，便于回滚到旧版本时行为不突变。
+        _settings.CakeRainEnabled = _settings.EffectMode != EffectMode.None;
+
         if (_rainDurationSlider is not null) _settings.CakeRainDurationSeconds = (int)Math.Round(_rainDurationSlider.Value);
         if (_cakeFpsCombo is not null) _settings.CakeRainFps = IndexToFps(_cakeFpsCombo.SelectedIndex);
         if (_autoDowngradeCheck is not null) _settings.AutoDowngradeOnLowMemory = _autoDowngradeCheck.IsChecked ?? _settings.AutoDowngradeOnLowMemory;

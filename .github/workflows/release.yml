@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag, for example v1.2.3"
+        description: "Release tag, for example v1.2.4"
         required: true
-        default: "v1.2.3"
+        default: "v1.2.4"
 
 permissions:
   contents: write
@@ -74,6 +74,14 @@ jobs:
           name: "ClassIsland.BirthdayPlus ${{ inputs.tag || github.ref_name }}"
           body: |
             ClassIsland 班级生日惊喜组件 **BirthdayPlus ${{ env.CIPX_VERSION }}**。
+
+            - **全屏炸屏特效**：中心高光冲击波 + 200 个粒子三波爆发 + 文字高斯模糊到清晰的 Q 弹放大，大屏底层暗化 76%
+            - **三种特效模式**：全屏炸屏 / 轻量蛋糕雨 / 关闭所有特效，设置页下拉切换
+            - **一键静音总开关**：页面顶部「启用生日特效」，上课考试直接关
+            - **极限防卡死**：可用内存 < 500MB 自动把炸屏降级为蛋糕雨；< 300MB 连雨都不下，只显示文字
+            - **年龄计算**：名单支持 `YYYY-MM-DD`，自动计算实足年龄（含闰年 2/29），UI 显示「祝张三（17岁）生日快乐」
+            - **Token 防呆**：`max_tokens` 默认 1024，填 0 则不传该参数，解决推理模型截断
+            - **帧率可选**：蛋糕雨支持 30 / 60 / 120 fps
 
             - **支持出生年月日**：`YYYY-MM-DD` / `YYYY/MM/DD`，自动算实足年龄（含 2/29 闰年边界），旧 `MM-DD` 数据完全兼容
             - **年龄联动**：AI Prompt 带上「今天是某某的 X 岁生日」，组件显示「祝张三同学（17岁）生日快乐！」

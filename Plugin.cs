@@ -30,6 +30,7 @@ public sealed class BirthdayPlusPlugin : PluginBase
             services.AddSingleton<BirthdayCacheStore>();
             services.AddSingleton<AiBlessingService>();
             services.AddSingleton<CakeRainService>();
+            services.AddSingleton<FireworksService>();
             services.AddSingleton<BirthdayScheduler>();
             services.AddHostedService(provider => provider.GetRequiredService<BirthdayScheduler>());
             services.AddHostedService<WelcomeWizardService>();
@@ -55,7 +56,7 @@ public sealed class BirthdayPlusPlugin : PluginBase
             }
 
             PluginLog.Info(
-                "BirthdayPlus 初始化完成：v1.2.3｜触发 " + settings.TriggerTime +
+                "BirthdayPlus 初始化完成：v1.2.4｜触发 " + settings.TriggerTime +
                 "｜名单 " + settings.DataFileName +
                 "｜AI " + (settings.IsAiConfigured ? "已配置" : "未配置") +
                 "｜蛋糕雨 " + (settings.CakeRainEnabled ? settings.CakeRainDurationSeconds + "s" : "关闭"));

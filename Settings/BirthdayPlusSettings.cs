@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using BirthdayPlus.Models;
 using BirthdayPlus.Services;
 
 namespace BirthdayPlus.Settings;
@@ -62,7 +63,21 @@ public sealed class BirthdayPlusSettings
     public string AiImportedFrom { get; set; } = "";
 
     // ── 特效 ──────────────────────────────────────────────────────────────
+    /// <summary>
+    /// 生日特效总开关。关闭后任何特效都不播，只显示祝福文字卡片——
+    /// 遇到上课、考试、重要活动等不适合放特效的场合，一键静音。
+    /// </summary>
+    public bool EffectsEnabled { get; set; } = true;
+
+    /// <summary>特效模式：全屏炸屏 / 轻量蛋糕雨 / 关闭所有特效。</summary>
+    public EffectMode EffectMode { get; set; } = EffectMode.Fireworks;
+
+    /// <summary>全屏炸屏时长，只支持 5 / 8 / 10 秒，默认 8。</summary>
+    public int FireworksDurationSeconds { get; set; } = 8;
+
+    /// <summary>旧版（v1.2.2 及更早）的蛋糕雨开关，保留用于配置迁移与向后兼容。</summary>
     public bool CakeRainEnabled { get; set; } = true;
+
     public int CakeRainDurationSeconds { get; set; } = 5;
 
     /// <summary>蛋糕雨帧率，只支持 30 / 60 / 120，默认 60。</summary>
@@ -117,6 +132,7 @@ public sealed class BirthdayPlusSettings
         }
 
         CakeRainDurationSeconds = Math.Clamp(CakeRainDurationSeconds, 3, 10);
+        FireworksDurationSeconds = NormalizeFireworksDuration(FireworksDurationSeconds);
         CakeRainFps = PerformanceGuard.NormalizeFps(CakeRainFps);
         AiTimeoutSeconds = Math.Clamp(AiTimeoutSeconds, 3, 20);
         AiMaxTokens = AiMaxTokens <= 0 ? 0 : Math.Clamp(AiMaxTokens, 64, 8192);
@@ -126,6 +142,12 @@ public sealed class BirthdayPlusSettings
         AiModel = AiProviderPresets.NormalizeModelName(AiModel);
         AiImportedFrom = (AiImportedFrom ?? string.Empty).Trim();
     }
+
+    private static int NormalizeFireworksDuration(int seconds) => seconds switch
+    {
+        5 or 10 => seconds,
+        _ => 8,
+    };
 
     public static BirthdayPlusSettings Load(string configFolder)
     {
@@ -141,6 +163,14 @@ public sealed class BirthdayPlusSettings
                 var json = File.ReadAllText(path, Encoding.UTF8);
                 settings = JsonSerializer.Deserialize<BirthdayPlusSettings>(json, JsonOptions)
                            ?? new BirthdayPlusSettings();
+
+                // v1.2.2 及更早只有 CakeRainEnabled，没有特效模式：升级时保持原有观感，
+                // 不要因为默认值突然给老用户的教室大屏来一场全屏炸屏。
+                if (!json.Contains("\"EffectMode\"", StringComparison.OrdinalIgnoreCase))
+                {
+                    settings.EffectMode = settings.CakeRainEnabled ? EffectMode.CakeRain : EffectMode.None;
+                    settings.EffectsEnabled = settings.CakeRainEnabled;
+                }
             }
             else
             {
