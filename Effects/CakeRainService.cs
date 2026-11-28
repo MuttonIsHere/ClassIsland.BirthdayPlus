@@ -20,7 +20,6 @@ namespace BirthdayPlus.Effects;
 public sealed class CakeRainService
 {
     private const int ItemCount = 24;
-    private const double FrameSeconds = 0.033;
     private const double FadeSeconds = 0.8;
 
     private static readonly string[] Emojis = { "🎂", "🍰", "🎉" };
@@ -37,22 +36,24 @@ public sealed class CakeRainService
     private double _duration;
     private double _lastElapsed;
     private double _lastFade = 1;
+    private double _frameSeconds = 1.0 / PerformanceGuard.DefaultFps;
+    private int _fps = PerformanceGuard.DefaultFps;
 
     public bool IsPlaying { get; private set; }
 
-    /// <summary>在 UI 线程调用。重复调用会先收掉上一场。</summary>
-    public void Play(int durationSeconds)
+    /// <summary>在 UI 线程调用。fps 只支持 30 / 60 / 120；重复调用会先收掉上一场。</summary>
+    public void Play(int durationSeconds, int fps = PerformanceGuard.DefaultFps)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => Play(durationSeconds));
+            Dispatcher.UIThread.Post(() => Play(durationSeconds, fps));
             return;
         }
 
         try
         {
             Stop();
-            Start(durationSeconds);
+            Start(durationSeconds, PerformanceGuard.NormalizeFps(fps));
         }
         catch (Exception ex)
         {
@@ -105,9 +106,11 @@ public sealed class CakeRainService
         }
     }
 
-    private void Start(int durationSeconds)
+    private void Start(int durationSeconds, int fps)
     {
         _duration = Math.Clamp(durationSeconds, 3, 10);
+        _fps = fps;
+        _frameSeconds = 1.0 / fps;
 
         var screen = TryGetPrimaryScreen();
         var width = screen is null ? 1280d : Math.Max(320d, screen.Value.Bounds.Width / Math.Max(1.0, screen.Value.Scaling));
@@ -197,11 +200,11 @@ public sealed class CakeRainService
         _lastFade = 1;
         IsPlaying = true;
 
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(FrameSeconds) };
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(_frameSeconds) };
         _timer.Tick += OnTick;
         _timer.Start();
 
-        PluginLog.Info($"蛋糕雨开始：{ItemCount} 个 Emoji，{_duration:0} 秒，30fps");
+        PluginLog.Info($"蛋糕雨开始：{ItemCount} 个 Emoji，{_duration:0} 秒，{_fps}fps");
     }
 
     private void OnTick(object? sender, EventArgs e)

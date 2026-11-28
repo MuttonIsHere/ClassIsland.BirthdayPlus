@@ -47,6 +47,7 @@
 - **新手欢迎向导**：首次启动自动弹三步向导（导入名单 → 配置 AI → 设置时间），上手零门槛。
 - **一键复用 AI 配置**：可从 QQ 调课同步插件、AIIsland 本机配置一键导入接口 / Key / 模型。
 - **推理模型友好**：`max_tokens` 默认 1024，正文为空时先从思考内容挖答案、必要时自动重试一次。
+- **帧率可调 + 智能降级**：蛋糕雨 30 / 60 / 120fps 可选，可用内存吃紧时自动降频或跳过特效。
 - **设置页三组折叠**：名单与时间 / AI 模型 / 特效与开关，用 Expander 归类，不再散落一屏。
 - **设置页防呆**：触发时间选择器、特效开关、3–10 秒时长滑块、AI 超时、测试与导入按钮。
 
@@ -95,7 +96,7 @@
 └── logs/              # 插件日志
 ```
 
-确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.2.2.0)`；
+确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.2.3.0)`；
 插件日志在 `data/Config/Plugins/mutton.birthdayplus/logs/birthdayplus-yyyyMMdd.log`。
 
 ### 添加组件
@@ -261,6 +262,8 @@ AIIsland 的 `endpoint` 已是完整的 `.../chat/completions` 地址，导入�
 | 最大输出 tokens | 1024 | 0–8192；填 0 = 不传；推理模型建议调大 |
 | AI 超时 | 8 秒 | 3–20 秒 |
 | 蛋糕雨 | 开 | 透明置顶 Canvas，24 个 Emoji |
+| 蛋糕雨帧率 | 60 fps | 30 / 60 / 120 三档，默认 60 |
+| 智能降级 | 开 | 播放前检测可用内存：< 300MB 跳过特效，300–600MB 降到 30fps |
 | 特效持续时间 | 5 秒 | 3–10 秒滑块 |
 | 欢迎向导 | 首次启动弹一次 | 三步：导入名单 → 配置 AI → 设置时间；完成或跳过后不再自动弹，设置页可手动重开 |
 
@@ -274,6 +277,8 @@ AIIsland 的 `endpoint` 已是完整的 `.../chat/completions` 地址，导入�
   `window.Close()`，并丢弃全部元素引用。
 - **名单解析**：`StreamReader.ReadLine` 逐行读取，手写正则 / `string.Split`；不一次性加载大文件，不引用 Excel 解析库。
 - **无重型依赖**：不引入粒子引擎、不写 GPU 着色器、不加第三方渲染库。
+- **帧率可调**：蛋糕雨 `DispatcherTimer` 间隔按 30 / 60 / 120fps 切换（默认 60fps），逐帧用真实 `elapsed` 计算位移，改帧率不影响下落速度。
+- **智能降级**：每次播放前用 `GlobalMemoryStatusEx` 读系统可用物理内存；低于 300MB 直接跳过特效，300–600MB 自动降到 30fps；读不到时不判断。
 - **AI**：串行调用 + 超时；失败只写本地日志，不阻塞 UI 线程。
 - **缓存**：当日结果写入 `state-cache.json`，宿主重启不会重复烧 token。
 
@@ -296,7 +301,7 @@ bin/Release/net8.0/BirthdayPlus.dll
 
 ```bash
 cd bin/Release/net8.0
-zip -9 ../../../dist/BirthdayPlus-1.2.2.cipx \
+zip -9 ../../../dist/BirthdayPlus-1.2.3.cipx \
   BirthdayPlus.dll BirthdayPlus.pdb BirthdayPlus.deps.json \
   BirthdayPlus.runtimeconfig.json manifest.yml icon.png README.md birthday.sample.json
 ```
@@ -339,6 +344,13 @@ BirthdayPlus/
 3. 不要在学生数据、截图或日志中暴露真实姓名与生日。
 
 ## 更新日志
+
+### v1.2.3
+
+- 蛋糕雨帧率可配置：30 / 60 / 120 fps 三档，默认 60fps（设置页「③ 特效与开关」）。
+- 新增「性能吃紧时自动降频 / 关闭特效」开关，默认开启。
+- 每次播放前检测系统可用物理内存：低于 300MB 直接跳过蛋糕雨、只显示祝福文字；300–600MB 自动降到 30fps。
+- 内存读取失败或非 Windows 时不降级，保持用户选择的帧率。
 
 ### v1.2.2
 

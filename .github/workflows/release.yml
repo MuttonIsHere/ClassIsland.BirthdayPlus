@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag, for example v1.2.2"
+        description: "Release tag, for example v1.2.3"
         required: true
-        default: "v1.2.2"
+        default: "v1.2.3"
 
 permissions:
   contents: write
@@ -75,6 +75,8 @@ jobs:
           body: |
             ClassIsland 班级生日惊喜组件 **BirthdayPlus ${{ env.CIPX_VERSION }}**。
 
+            - **蛋糕雨帧率可调**：30 / 60 / 120 fps 三档，默认 60fps
+            - **智能降级**：每次播放前检测系统可用内存，低于 300MB 直接跳过特效、只显示祝福文字；300–600MB 自动降到 30fps
             - **推理模型不再截断**：`max_tokens` 默认 1024；正文为空时先从 `reasoning_content` 挖答案，仍无则自动重试一次（翻倍 + 强制只输出答案）
             - **自定义 max_tokens**：设置页可填 0–8192，填 0 表示不传、交给模型自行决定
             - **设置页三组折叠**：名单与时间 / AI 模型 / 特效与开关，设置项不再散落一屏

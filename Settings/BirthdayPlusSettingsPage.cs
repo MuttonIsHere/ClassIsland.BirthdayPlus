@@ -63,6 +63,8 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     private CheckBox? _rainEnabledCheck;
     private Slider? _rainDurationSlider;
     private TextBlock? _durationLabel;
+    private ComboBox? _cakeFpsCombo;
+    private CheckBox? _autoDowngradeCheck;
     private Button? _testButton;
     private TextBlock? _statusText;
     private bool _syncing;
@@ -599,6 +601,27 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         durationRow.Children.Add(_durationLabel);
         panel.Children.Add(durationRow);
         panel.Children.Add(Hint("3–10 秒。结束后立即停止计时器、清空 Canvas、关闭透明窗口并释放引用，绝不留驻内存。"));
+
+        panel.Children.Add(FieldLabel("蛋糕雨帧率"));
+        _cakeFpsCombo = new ComboBox
+        {
+            ItemsSource = new[] { "30 fps（省电）", "60 fps（推荐）", "120 fps（高刷）" },
+            SelectedIndex = FpsToIndex(_settings.CakeRainFps),
+            MinWidth = 200,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 4),
+        };
+        panel.Children.Add(_cakeFpsCombo);
+        panel.Children.Add(Hint("默认 60fps。一体机偏弱选 30fps；高刷新率大屏可选 120fps。"));
+
+        _autoDowngradeCheck = new CheckBox
+        {
+            Content = "性能吃紧时自动降频 / 关闭特效（可用内存低于 300MB 时只显示祝福文字）",
+            IsChecked = _settings.AutoDowngradeOnLowMemory,
+            Margin = new Thickness(0, 2, 0, 4),
+        };
+        panel.Children.Add(_autoDowngradeCheck);
+        panel.Children.Add(Hint("每次播放前检测系统可用内存：低于 300MB 直接跳过；300–600MB 自动降到 30fps。"));
 
         var previewButton = MakeButton("立即预览（AI + 蛋糕雨）");
         previewButton.Click += OnPreviewClick;
@@ -1373,6 +1396,21 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         Margin = new Thickness(0, 8, 0, 2),
     };
 
+    /// <summary>帧率 <-> 下拉索引：30 / 60 / 120 三档，默认 60。</summary>
+    private static int FpsToIndex(int fps) => fps switch
+    {
+        120 => 2,
+        30 => 0,
+        _ => 1,
+    };
+
+    private static int IndexToFps(int index) => index switch
+    {
+        2 => 120,
+        0 => 30,
+        _ => 60,
+    };
+
     private static Button MakeButton(string text) => new()
     {
         Content = text,
@@ -1420,6 +1458,8 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             if (_rainEnabledCheck is not null) _rainEnabledCheck.IsChecked = _settings.CakeRainEnabled;
             if (_rainDurationSlider is not null) _rainDurationSlider.Value = _settings.CakeRainDurationSeconds;
             if (_durationLabel is not null) _durationLabel.Text = $"{_settings.CakeRainDurationSeconds} 秒";
+            if (_cakeFpsCombo is not null) _cakeFpsCombo.SelectedIndex = FpsToIndex(_settings.CakeRainFps);
+            if (_autoDowngradeCheck is not null) _autoDowngradeCheck.IsChecked = _settings.AutoDowngradeOnLowMemory;
 
             if (_dataStatusText is not null)
             {
@@ -1489,6 +1529,8 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
 
         if (_rainEnabledCheck is not null) _settings.CakeRainEnabled = _rainEnabledCheck.IsChecked ?? _settings.CakeRainEnabled;
         if (_rainDurationSlider is not null) _settings.CakeRainDurationSeconds = (int)Math.Round(_rainDurationSlider.Value);
+        if (_cakeFpsCombo is not null) _settings.CakeRainFps = IndexToFps(_cakeFpsCombo.SelectedIndex);
+        if (_autoDowngradeCheck is not null) _settings.AutoDowngradeOnLowMemory = _autoDowngradeCheck.IsChecked ?? _settings.AutoDowngradeOnLowMemory;
     }
 
     private void SetStatus(string message, bool success)

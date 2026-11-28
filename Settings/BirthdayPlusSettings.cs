@@ -65,6 +65,15 @@ public sealed class BirthdayPlusSettings
     public bool CakeRainEnabled { get; set; } = true;
     public int CakeRainDurationSeconds { get; set; } = 5;
 
+    /// <summary>蛋糕雨帧率，只支持 30 / 60 / 120，默认 60。</summary>
+    public int CakeRainFps { get; set; } = 60;
+
+    /// <summary>
+    /// 性能吃紧时自动降频 / 关闭特效：播放前检测系统可用内存，
+    /// 低于 300MB 直接跳过蛋糕雨（只显示祝福文字），300–600MB 自动降到 30fps。
+    /// </summary>
+    public bool AutoDowngradeOnLowMemory { get; set; } = true;
+
     [JsonIgnore]
     public bool IsAiConfigured =>
         AiEnabled
@@ -108,6 +117,7 @@ public sealed class BirthdayPlusSettings
         }
 
         CakeRainDurationSeconds = Math.Clamp(CakeRainDurationSeconds, 3, 10);
+        CakeRainFps = PerformanceGuard.NormalizeFps(CakeRainFps);
         AiTimeoutSeconds = Math.Clamp(AiTimeoutSeconds, 3, 20);
         AiMaxTokens = AiMaxTokens <= 0 ? 0 : Math.Clamp(AiMaxTokens, 64, 8192);
 

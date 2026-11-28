@@ -325,7 +325,25 @@ public sealed class BirthdayScheduler : BackgroundService
         try
         {
             var seconds = Math.Clamp(_settings.CakeRainDurationSeconds, 3, 10);
-            await Dispatcher.UIThread.InvokeAsync(() => _rain.Play(seconds));
+
+            // 每次播放前读一次可用内存：内存吃紧就跳过 / 降频，绝不让特效把一体机拖死。
+            var plan = PerformanceGuard.Resolve(
+                SystemMemory.GetAvailableBytes(),
+                _settings.AutoDowngradeOnLowMemory,
+                _settings.CakeRainFps);
+
+            if (plan.SkipEffect)
+            {
+                PluginLog.Warn("蛋糕雨已跳过：" + plan.Reason);
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(plan.Reason))
+            {
+                PluginLog.Info("蛋糕雨降级：" + plan.Reason);
+            }
+
+            await Dispatcher.UIThread.InvokeAsync(() => _rain.Play(seconds, plan.Fps));
         }
         catch (Exception ex)
         {
