@@ -182,8 +182,8 @@ public sealed class BirthdayComponent : ComponentBase
             _root.Opacity = 1;
             _icon.Text = "🎂";
             _title.Text = snapshot.IsPreview
-                ? $"{snapshot.Names} 生日快乐（预览）"
-                : $"{snapshot.Names} 生日快乐";
+                ? snapshot.CelebrationText + "（预览）"
+                : snapshot.CelebrationText;
 
             var wishText = string.Join(
                 "  ",

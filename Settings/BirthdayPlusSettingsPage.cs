@@ -329,8 +329,8 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         };
         panel.Children.Add(_dataFileBox);
         panel.Children.Add(Hint(
-            "支持 .json 和 .csv。JSON 可以是数组或 {\"students\":[...]}；字段：name / birthday / tags。" +
-            "CSV 表头：姓名,生日,性格标签。生日支持 11-27、11月27日、1999-11-27、1127。"));
+            "支持 .json 和 .csv。JSON 可以是数组或 {\"students\":[...]}；字段：name / birthday / birthDate / tags。" +
+            "CSV 表头：姓名,生日,性格标签。生日支持 YYYY-MM-DD、YYYY/MM/DD、11-27、11月27日、1127。"));
 
         var dataButtons = new StackPanel
         {
@@ -428,7 +428,8 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         };
         panel.Children.Add(_rosterSaveStatusText);
         panel.Children.Add(Hint(
-            "生日支持 11-27 / 11月27日 / 1999-11-27；标签用顿号或逗号分隔。" +
+            "支持 YYYY-MM-DD（含年份，会自动算年龄）或 MM-DD（只祝福不算年龄）；" +
+            "也兼容 1999/11/27、1999年11月27日、1127。标签用顿号或逗号分隔。" +
             "新增的空行不会写入 JSON；已有同学清空字段时，离开输入框会恢复上一个有效值。"));
 
         return MakeGroup("① 名单与时间配置", panel);
@@ -639,11 +640,11 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
 
         var header = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("150,90,*,72"),
+            ColumnDefinitions = new ColumnDefinitions("140,180,*,72"),
             Margin = new Thickness(0, 0, 0, 2),
         };
         header.Children.Add(HeaderCell("姓名", 0));
-        header.Children.Add(HeaderCell("生日", 1));
+        header.Children.Add(HeaderCell("生日 (YYYY-MM-DD 或 MM-DD)", 1));
         header.Children.Add(HeaderCell("标签", 2));
         header.Children.Add(HeaderCell("操作", 3));
         panel.Children.Add(header);
@@ -685,7 +686,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     {
         var grid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("150,90,*,72"),
+            ColumnDefinitions = new ColumnDefinitions("140,180,*,72"),
             Margin = new Thickness(0, 0, 0, 2),
         };
 
@@ -701,11 +702,11 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         Grid.SetColumn(nameBox, 0);
         grid.Children.Add(nameBox);
 
-        var lastValidBirthday = student.Birthday;
+        var lastValidBirthday = student.BirthDate?.ToString("yyyy-MM-dd") ?? student.Birthday;
         var birthdayBox = new TextBox
         {
-            Text = student.Birthday,
-            Watermark = "MM-dd",
+            Text = lastValidBirthday,
+            Watermark = "1999-11-27 或 11-27",
             Margin = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -1022,17 +1023,18 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             return lastValid;
         }
 
-        if (BirthdayRepository.TryNormalizeBirthday(text, out var monthDay))
+        if (BirthdayRepository.TryParseBirthDate(text, out var monthDay, out var birthDate))
         {
             student.Birthday = monthDay;
+            student.BirthDate = birthDate;
             box.ClearValue(TextBox.BorderBrushProperty);
             ScheduleRosterSave();
             UpdateRosterSummary();
-            return monthDay;
+            return text;
         }
 
         box.BorderBrush = Brushes.IndianRed;
-        SetRosterSaveStatus("生日格式应为 MM-dd；离开输入框会恢复上一个有效值。", false);
+        SetRosterSaveStatus("生日格式应为 YYYY-MM-DD 或 MM-DD；离开输入框会恢复上一个有效值。", false);
         return lastValid;
     }
 
@@ -1044,15 +1046,21 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         }
 
         var text = (box.Text ?? string.Empty).Trim();
-        if (text.Length > 0 && BirthdayRepository.TryNormalizeBirthday(text, out _))
+        if (text.Length > 0 && BirthdayRepository.TryParseBirthDate(text, out var monthDay, out var birthDate))
         {
+            student.Birthday = monthDay;
+            student.BirthDate = birthDate;
             return;
         }
 
         if (!string.IsNullOrWhiteSpace(lastValid))
         {
             box.Text = lastValid;
-            student.Birthday = lastValid;
+            if (BirthdayRepository.TryParseBirthDate(lastValid, out var fallbackMonthDay, out var fallbackDate))
+            {
+                student.Birthday = fallbackMonthDay;
+                student.BirthDate = fallbackDate;
+            }
             box.ClearValue(TextBox.BorderBrushProperty);
             SetRosterSaveStatus("已恢复上一个有效生日。", true);
         }
@@ -1060,6 +1068,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         {
             box.Text = "";
             student.Birthday = "";
+            student.BirthDate = null;
             box.ClearValue(TextBox.BorderBrushProperty);
         }
 

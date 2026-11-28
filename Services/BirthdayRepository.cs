@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using BirthdayPlus.Models;
 using BirthdayPlus.Settings;
@@ -23,6 +24,7 @@ public sealed class BirthdayRepository
     {
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
     private static readonly string[] TagSeparators = { "、", ",", "，", ";", "；", "/", "|", "｜", " " };
@@ -60,11 +62,12 @@ public sealed class BirthdayRepository
                 .Where(s => !string.IsNullOrWhiteSpace(s.Name) && TryNormalizeBirthday(s.Birthday, out _))
                 .Select(s =>
                 {
-                    TryNormalizeBirthday(s.Birthday, out var monthDay);
+                    TryParseBirthDate(s.Birthday, out var monthDay, out var parsedDate);
                     return new BirthdayStudent
                     {
                         Name = s.Name.Trim(),
                         Birthday = monthDay,
+                        BirthDate = s.BirthDate ?? parsedDate,
                         Tags = s.Tags
                             .Select(t => t.Trim())
                             .Where(t => t.Length > 0)
@@ -141,6 +144,7 @@ public sealed class BirthdayRepository
                     {
                         Name = s.Name.Trim(),
                         Birthday = monthDay,
+                        BirthDate = s.BirthDate,
                         Tags = (s.Tags ?? Array.Empty<string>())
                             .Select(t => (t ?? string.Empty).Trim())
                             .Where(t => t.Length > 0)
@@ -162,6 +166,7 @@ public sealed class BirthdayRepository
                 {
                     name = s.Name,
                     birthday = s.Birthday,
+                    birthDate = s.BirthDate?.ToString("yyyy-MM-dd"),
                     tags = s.Tags,
                 }).ToArray(),
             };
@@ -255,10 +260,18 @@ public sealed class BirthdayRepository
                 continue;
             }
 
+            var birthdayRaw = ReadString(item, "birthday", "birth", "生日", "出生日期");
+            TryParseBirthDate(birthdayRaw, out _, out var parsedDate);
+            var birthDateRaw = ReadString(item, "birthDate", "birth_date", "出生年月日");
+            var birthDate = DateOnly.TryParseExact(birthDateRaw, "yyyy-MM-dd", out var explicitDate)
+                ? explicitDate
+                : parsedDate;
+
             result.Add(new BirthdayStudent
             {
                 Name = ReadString(item, "name", "姓名", "名字"),
-                Birthday = ReadString(item, "birthday", "birth", "生日", "出生日期"),
+                Birthday = birthdayRaw,
+                BirthDate = birthDate,
                 Tags = ReadTags(item),
             });
         }
@@ -460,10 +473,16 @@ public sealed class BirthdayRepository
 
     // ── 生日解析 ────────────────────────────────────────────────────────────
 
-    /// <summary>把 11-27 / 11/27 / 11月27日 / 1999-11-27 / 1127 / 19991127 统一成 MM-dd。</summary>
-    public static bool TryNormalizeBirthday(string? raw, out string monthDay)
+    /// <summary>
+    /// 解析生日，同时给出 MM-dd 与可选的完整出生日期：
+    ///   · 含年份：1999-11-27 / 1999/11/27 / 1999.11.27 / 19991127 / 1999年11月27日；
+    ///   · 不含年份：11-27 / 11/27 / 11月27日 / 1127（birthDate 为 null，只祝福、不算年龄）。
+    /// 年份不在 1900–2100 或日期非法（如非闰年的 2/29）时，保留 MM-dd 但不计算年龄。
+    /// </summary>
+    public static bool TryParseBirthDate(string? raw, out string monthDay, out DateOnly? birthDate)
     {
         monthDay = "";
+        birthDate = null;
         if (string.IsNullOrWhiteSpace(raw))
         {
             return false;
@@ -471,53 +490,68 @@ public sealed class BirthdayRepository
 
         var text = raw.Trim().Replace('：', ':');
 
-        var chinese = Regex.Match(text, @"(?<m>\d{1,2})\s*月\s*(?<d>\d{1,2})\s*日?");
+        // 中文写法：1999年11月27日 / 11月27日
+        var chinese = Regex.Match(text, @"(?:(?<y>\d{4})\s*年\s*)?(?<m>\d{1,2})\s*月\s*(?<d>\d{1,2})\s*日?");
         if (chinese.Success)
         {
-            return Build(chinese.Groups["m"].Value, chinese.Groups["d"].Value, out monthDay);
+            return Build(chinese.Groups["y"].Value, chinese.Groups["m"].Value, chinese.Groups["d"].Value, out monthDay, out birthDate);
         }
 
-        var digits = new string(text.Where(char.IsDigit).ToArray());
-        if (digits.Length == text.Count(char.IsDigit) && digits.Length == text.Length)
+        // 纯数字：1127 / 19991127
+        if (text.Length > 0 && text.All(char.IsDigit))
         {
-            if (digits.Length == 3)
+            if (text.Length == 3)
             {
-                return Build(digits[..1], digits[1..], out monthDay);
+                return Build("", text[..1], text[1..], out monthDay, out birthDate);
             }
 
-            if (digits.Length == 4)
+            if (text.Length == 4)
             {
-                return Build(digits[..2], digits[2..], out monthDay);
+                return Build("", text[..2], text[2..], out monthDay, out birthDate);
             }
 
-            if (digits.Length == 8)
+            if (text.Length == 8)
             {
-                return Build(digits[4..6], digits[6..8], out monthDay);
+                return Build(text[..4], text[4..6], text[6..8], out monthDay, out birthDate);
             }
+
+            return false;
         }
 
+        // 带分隔符：1999-11-27 / 11-27 / 1999/11/27
         var parts = text.Split(new[] { '-', '/', '.', '_', ' ' }, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length >= 2)
+        if (parts.Length >= 3)
         {
-            if (parts.Length >= 3 && parts[0].Length == 4)
+            if (parts[0].Length == 4)
             {
-                return Build(parts[1], parts[2], out monthDay);
+                return Build(parts[0], parts[1], parts[2], out monthDay, out birthDate);
             }
 
-            if (parts.Length >= 3 && parts[2].Length == 4)
+            if (parts[2].Length == 4)
             {
-                return Build(parts[0], parts[1], out monthDay);
+                return Build(parts[2], parts[0], parts[1], out monthDay, out birthDate);
             }
 
-            return Build(parts[0], parts[1], out monthDay);
+            return false;
+        }
+
+        if (parts.Length == 2)
+        {
+            return Build("", parts[0], parts[1], out monthDay, out birthDate);
         }
 
         return false;
     }
 
-    private static bool Build(string monthText, string dayText, out string monthDay)
+    /// <summary>兼容旧调用：只取 MM-dd，忽略年份。</summary>
+    public static bool TryNormalizeBirthday(string? raw, out string monthDay)
+        => TryParseBirthDate(raw, out monthDay, out _);
+
+    private static bool Build(string yearText, string monthText, string dayText, out string monthDay, out DateOnly? birthDate)
     {
         monthDay = "";
+        birthDate = null;
+
         if (!int.TryParse(monthText, out var month) || !int.TryParse(dayText, out var day))
         {
             return false;
@@ -535,6 +569,22 @@ public sealed class BirthdayRepository
         }
 
         monthDay = $"{month:00}-{day:00}";
+
+        if (!string.IsNullOrWhiteSpace(yearText)
+            && int.TryParse(yearText, out var year)
+            && year is >= 1900 and <= 2100)
+        {
+            try
+            {
+                birthDate = new DateOnly(year, month, day);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                // 非闰年的 2/29 等：保留 MM-dd，只祝福、不显示年龄
+                birthDate = null;
+            }
+        }
+
         return true;
     }
 }

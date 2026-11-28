@@ -91,9 +91,10 @@ public static class RosterTextParser
 
             var birthdayIndex = -1;
             var monthDay = "";
+            DateOnly? birthDate = null;
             for (var i = 0; i < fields.Count; i++)
             {
-                if (BirthdayRepository.TryNormalizeBirthday(fields[i], out monthDay))
+                if (BirthdayRepository.TryParseBirthDate(fields[i], out monthDay, out birthDate))
                 {
                     birthdayIndex = i;
                     break;
@@ -142,6 +143,7 @@ public static class RosterTextParser
             {
                 Name = name,
                 Birthday = monthDay,
+                BirthDate = birthDate,
                 Tags = tags
                     .Distinct(StringComparer.Ordinal)
                     .Take(12)

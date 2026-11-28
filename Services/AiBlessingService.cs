@@ -332,7 +332,11 @@ public sealed class AiBlessingService
     private static string BuildUserPrompt(BirthdayStudent student)
     {
         var tags = student.Tags.Length == 0 ? "（没有标签，自由发挥）" : string.Join("、", student.Tags);
-        return $"姓名：{student.Name}\n性格标签：{tags}\n今天日期：{DateTime.Today:M月d日}";
+        var age = student.AgeAt(DateOnly.FromDateTime(DateTime.Today));
+        var ageHint = age is int value
+            ? $"\n今天是{student.Name}的 {value} 岁生日，请结合年龄生成签文。"
+            : "";
+        return $"姓名：{student.Name}\n性格标签：{tags}\n今天日期：{DateTime.Today:M月d日}{ageHint}";
     }
 
     private static string Sanitize(string raw, string name)
