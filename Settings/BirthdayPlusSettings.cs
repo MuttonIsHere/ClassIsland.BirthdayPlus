@@ -75,6 +75,9 @@ public sealed class BirthdayPlusSettings
     /// <summary>全屏炸屏时长，只支持 5 / 8 / 10 秒，默认 8。</summary>
     public int FireworksDurationSeconds { get; set; } = 8;
 
+    /// <summary>全屏炸屏文字字体（系统字体名）。默认微软雅黑，留空同样回退微软雅黑。</summary>
+    public string EffectFontFamily { get; set; } = "Microsoft YaHei";
+
     /// <summary>旧版（v1.2.2 及更早）的蛋糕雨开关，保留用于配置迁移与向后兼容。</summary>
     public bool CakeRainEnabled { get; set; } = true;
 
@@ -133,6 +136,7 @@ public sealed class BirthdayPlusSettings
 
         CakeRainDurationSeconds = Math.Clamp(CakeRainDurationSeconds, 3, 10);
         FireworksDurationSeconds = NormalizeFireworksDuration(FireworksDurationSeconds);
+        EffectFontFamily = NormalizeFontFamily(EffectFontFamily);
         CakeRainFps = PerformanceGuard.NormalizeFps(CakeRainFps);
         AiTimeoutSeconds = Math.Clamp(AiTimeoutSeconds, 3, 20);
         AiMaxTokens = AiMaxTokens <= 0 ? 0 : Math.Clamp(AiMaxTokens, 64, 8192);
@@ -148,6 +152,12 @@ public sealed class BirthdayPlusSettings
         5 or 10 => seconds,
         _ => 8,
     };
+
+    private static string NormalizeFontFamily(string? name)
+    {
+        var value = (name ?? string.Empty).Trim();
+        return value.Length == 0 ? "Microsoft YaHei" : value;
+    }
 
     public static BirthdayPlusSettings Load(string configFolder)
     {

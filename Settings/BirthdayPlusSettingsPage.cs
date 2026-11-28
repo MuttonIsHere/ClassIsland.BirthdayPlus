@@ -63,6 +63,8 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     private CheckBox? _effectsEnabledCheck;
     private ComboBox? _effectModeCombo;
     private ComboBox? _fireworksDurationCombo;
+    private ComboBox? _effectFontCombo;
+    private TextBox? _effectFontBox;
     private Slider? _rainDurationSlider;
     private TextBlock? _durationLabel;
     private ComboBox? _cakeFpsCombo;
@@ -608,6 +610,36 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         };
         panel.Children.Add(_fireworksDurationCombo);
         panel.Children.Add(Hint("时间一到立刻停表、清空粒子、关闭透明窗口并释放引用，绝不留驻内存。"));
+
+        panel.Children.Add(FieldLabel("全屏文字字体"));
+        _effectFontCombo = new ComboBox
+        {
+            ItemsSource = new[] { "微软雅黑（默认，无衬线）", "宋体（衬线）", "黑体", "自定义字体…" },
+            SelectedIndex = FontToIndex(_settings.EffectFontFamily),
+            MinWidth = 280,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 4),
+        };
+        panel.Children.Add(_effectFontCombo);
+
+        _effectFontBox = new TextBox
+        {
+            Text = _settings.EffectFontFamily,
+            Watermark = "自定义字体名称，例如 思源黑体 / HarmonyOS Sans SC",
+            Width = 360,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            IsVisible = _effectFontCombo.SelectedIndex == EffectFontCustomIndex,
+            Margin = new Thickness(0, 0, 0, 4),
+        };
+        _effectFontCombo.SelectionChanged += (_, _) =>
+        {
+            if (_effectFontBox is not null)
+            {
+                _effectFontBox.IsVisible = _effectFontCombo.SelectedIndex == EffectFontCustomIndex;
+            }
+        };
+        panel.Children.Add(_effectFontBox);
+        panel.Children.Add(Hint("字体需系统已安装。默认微软雅黑；正式场合可用宋体 / 黑体，自定义可填「思源黑体」等。"));
 
         panel.Children.Add(Divider());
 
@@ -1450,6 +1482,26 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     };
 
     /// <summary>帧率 <-> 下拉索引：30 / 60 / 120 三档，默认 60。</summary>
+    private static readonly string[] EffectFontNames = { "Microsoft YaHei", "SimSun", "SimHei" };
+
+    private const int EffectFontCustomIndex = 3;
+
+    private static int FontToIndex(string name)
+    {
+        for (var i = 0; i < EffectFontNames.Length; i++)
+        {
+            if (string.Equals(EffectFontNames[i], name, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        return EffectFontCustomIndex;
+    }
+
+    private static string IndexToFont(int index)
+        => index >= 0 && index < EffectFontNames.Length ? EffectFontNames[index] : "";
+
     private static int FireworksDurationToIndex(int seconds) => seconds switch
     {
         5 => 0,
@@ -1525,6 +1577,12 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             if (_effectsEnabledCheck is not null) _effectsEnabledCheck.IsChecked = _settings.EffectsEnabled;
             if (_effectModeCombo is not null) _effectModeCombo.SelectedIndex = (int)_settings.EffectMode;
             if (_fireworksDurationCombo is not null) _fireworksDurationCombo.SelectedIndex = FireworksDurationToIndex(_settings.FireworksDurationSeconds);
+            if (_effectFontCombo is not null) _effectFontCombo.SelectedIndex = FontToIndex(_settings.EffectFontFamily);
+            if (_effectFontBox is not null)
+            {
+                _effectFontBox.Text = _settings.EffectFontFamily;
+                _effectFontBox.IsVisible = _effectFontCombo?.SelectedIndex == EffectFontCustomIndex;
+            }
             if (_rainDurationSlider is not null) _rainDurationSlider.Value = _settings.CakeRainDurationSeconds;
             if (_durationLabel is not null) _durationLabel.Text = $"{_settings.CakeRainDurationSeconds} 秒";
             if (_cakeFpsCombo is not null) _cakeFpsCombo.SelectedIndex = FpsToIndex(_settings.CakeRainFps);
@@ -1599,6 +1657,13 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         if (_effectsEnabledCheck is not null) _settings.EffectsEnabled = _effectsEnabledCheck.IsChecked ?? _settings.EffectsEnabled;
         if (_effectModeCombo is not null) _settings.EffectMode = (EffectMode)Math.Clamp(_effectModeCombo.SelectedIndex, 0, 2);
         if (_fireworksDurationCombo is not null) _settings.FireworksDurationSeconds = IndexToFireworksDuration(_fireworksDurationCombo.SelectedIndex);
+
+        if (_effectFontCombo is not null)
+        {
+            _settings.EffectFontFamily = _effectFontCombo.SelectedIndex == EffectFontCustomIndex
+                ? (_effectFontBox?.Text ?? _settings.EffectFontFamily)
+                : IndexToFont(_effectFontCombo.SelectedIndex);
+        }
 
         // 旧字段与新模式保持一致，便于回滚到旧版本时行为不突变。
         _settings.CakeRainEnabled = _settings.EffectMode != EffectMode.None;
