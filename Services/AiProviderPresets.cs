@@ -71,9 +71,16 @@ public static class AiProviderPresets
             : head + "/chat/completions" + tail;
     }
 
-    /// <summary>模型 ID 统一 Trim + 小写，兼容智谱等对大小写敏感的服务商。</summary>
+    /// <summary>
+    /// 模型 ID 统一 Trim。含 '/' 的路由型 ID（SiliconFlow 的 Qwen/Qwen2.5-7B-Instruct、
+    /// OpenRouter 的 vendor/model 等）大小写敏感，只去首尾空格、绝不转小写；
+    /// 其余模型 ID 强制小写，兼容智谱等对大小写敏感的服务商。
+    /// </summary>
     public static string NormalizeModelName(string? model)
-        => (model ?? string.Empty).Trim().ToLowerInvariant();
+    {
+        var value = (model ?? string.Empty).Trim();
+        return value.Contains('/') ? value : value.ToLowerInvariant();
+    }
 
     public static AiProviderPreset? Match(string? baseUrl)
     {

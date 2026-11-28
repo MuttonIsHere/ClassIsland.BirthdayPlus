@@ -35,6 +35,9 @@ public sealed class BirthdayPlusSettings
     /// <summary>没有寿星时隐藏组件。默认 false：显示极简的「今日无生日」，方便点击预览。</summary>
     public bool HideWhenNoBirthday { get; set; }
 
+    /// <summary>欢迎向导是否已走完。首次安装后弹一次三步向导，完成或跳过后置 true，不再自动弹。</summary>
+    public bool WizardCompleted { get; set; }
+
     /// <summary>名单文件名，相对插件配置目录。支持 .json / .csv。</summary>
     public string DataFileName { get; set; } = "birthday.json";
 
@@ -174,94 +177,34 @@ public sealed class BirthdayPlusSettings
         }
     }
 
-    /// <summary>
-    /// 从同级的 qq.classsync 插件配置里读取 AiApiKey / AiBaseUrl / AiModel。
-    /// 只读本地文件，不联网；失败返回 false，不抛异常。
-    /// </summary>
+    /// <summary>从 QQ 调课同步插件（qq.classsync）导入 AI 配置。只读本地文件，不联网，失败返回 false。</summary>
     public bool TryImportFromQqPlugin(string configFolder)
+        => ApplyImportedConfig(AiConfigImporter.FromQqPlugin(configFolder));
+
+    /// <summary>从 AIIsland（ClassIsland.AISmartClass）导入 AI 配置（endpoint / apiKey / model）。</summary>
+    public bool TryImportFromAiIsland(string configFolder)
+        => ApplyImportedConfig(AiConfigImporter.FromAiIsland(configFolder));
+
+    private bool ApplyImportedConfig(ImportedAiConfig? config)
     {
-        try
+        if (config is null || string.IsNullOrWhiteSpace(config.ApiKey))
         {
-            var source = FindQqSettings(configFolder);
-            if (source is null)
-            {
-                return false;
-            }
-
-            using var document = JsonDocument.Parse(File.ReadAllText(source, Encoding.UTF8));
-            var key = ReadString(document.RootElement, "AiApiKey");
-            if (string.IsNullOrWhiteSpace(key))
-            {
-                return false;
-            }
-
-            AiApiKey = key.Trim();
-            var baseUrl = ReadString(document.RootElement, "AiBaseUrl");
-            var model = ReadString(document.RootElement, "AiModel");
-            if (!string.IsNullOrWhiteSpace(baseUrl))
-            {
-                AiBaseUrl = baseUrl.Trim();
-            }
-
-            if (!string.IsNullOrWhiteSpace(model))
-            {
-                AiModel = model.Trim();
-            }
-
-            AiImportedFrom = source;
-            PluginLog.Info("已从 QQ 调课同步插件导入 AI 配置（Key 不写日志）");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            PluginLog.Warn("导入 QQ 调课插件 AI 配置失败：" + ex.GetType().Name);
             return false;
         }
-    }
 
-    private static string? FindQqSettings(string configFolder)
-    {
-        try
+        AiApiKey = config.ApiKey.Trim();
+        if (!string.IsNullOrWhiteSpace(config.BaseUrl))
         {
-            var parent = Directory.GetParent(configFolder)?.FullName;
-            if (string.IsNullOrWhiteSpace(parent))
-            {
-                return null;
-            }
-
-            foreach (var id in new[] { "qq.classsync", "QqClassSync" })
-            {
-                var path = Path.Combine(parent, id, "Settings.json");
-                if (File.Exists(path))
-                {
-                    return path;
-                }
-            }
-        }
-        catch
-        {
-            // ignored
+            AiBaseUrl = config.BaseUrl.Trim();
         }
 
-        return null;
-    }
-
-    private static string ReadString(JsonElement root, string name)
-    {
-        if (root.ValueKind != JsonValueKind.Object)
+        if (!string.IsNullOrWhiteSpace(config.Model))
         {
-            return "";
+            AiModel = config.Model.Trim();
         }
 
-        foreach (var property in root.EnumerateObject())
-        {
-            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase)
-                && property.Value.ValueKind == JsonValueKind.String)
-            {
-                return property.Value.GetString() ?? "";
-            }
-        }
-
-        return "";
+        AiImportedFrom = config.SourcePath;
+        PluginLog.Info("已从 " + config.SourceName + " 导入 AI 配置（Key 不写日志）");
+        return true;
     }
 }

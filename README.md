@@ -44,6 +44,8 @@
 - **两种名单格式**：`birthday.json` / `birthday.csv`，支持姓名、生日月日、性格标签。
 - **失败静默回退**：AI 未配置、超时、断网、限流、Key 错误，一律显示本地兜底祝福，不弹红错、不卡宿主。
 - **手动预览**：点击主界面卡片，或在设置页点「立即预览」，即可测试 AI 与蛋糕雨。
+- **新手欢迎向导**：首次启动自动弹三步向导（导入名单 → 配置 AI → 设置时间），上手零门槛。
+- **一键复用 AI 配置**：可从 QQ 调课同步插件、AIIsland 本机配置一键导入接口 / Key / 模型。
 - **设置页防呆**：触发时间选择器、特效开关、3–10 秒时长滑块、AI 超时、测试与导入按钮。
 
 ## 兼容性
@@ -91,7 +93,7 @@
 └── logs/              # 插件日志
 ```
 
-确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.1.1.0)`；
+确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.2.0.0)`；
 插件日志在 `data/Config/Plugins/mutton.birthdayplus/logs/birthdayplus-yyyyMMdd.log`。
 
 ### 添加组件
@@ -101,6 +103,10 @@
 > 组件不会自动出现，需要手动添加一次。设置页的「立即预览」不需要添加组件也能看特效。
 
 ## 快速开始
+
+**最简单**：首次安装后，欢迎向导会自动弹出「导入名单 → 配置 AI → 设置时间」三步，跟着走完即可。
+
+手动方式：
 
 1. 打开 设置 → 插件 → 生日惊喜。
 2. 设置「每天触发时间」（默认 `08:00`）与「启动补查」。
@@ -190,7 +196,7 @@
 | 启用 AI | 关闭后直接使用本地兜底文案，不发起网络请求 |
 | 服务商预设 | DeepSeek、智谱 GLM、Kimi、通义千问、豆包（火山方舟）、OpenAI、硅基流动、OpenRouter、自定义 |
 | Base URL | 例如 `https://api.deepseek.com/v1`；也可以直接填完整的 `.../chat/completions` |
-| 模型名称 | 例如 `deepseek-chat`、`glm-4`、`qwen-plus`；发送前自动 `Trim` + 小写 |
+| 模型名称 | 例如 `deepseek-chat`、`glm-4`、`qwen-plus`；发送前自动 `Trim`，不含 `/` 时转小写 |
 | API Key | 只保存在本机 `settings.json`，不会写入日志 |
 | AI 超时 | 默认 8 秒，可调 3–20 秒 |
 | 本地兜底祝福 | 支持 `{name}` 占位符；AI 失败时直接展示 |
@@ -202,18 +208,21 @@
 - 拼接前会先 `TrimEnd('/')` 去掉末尾多余斜杠；如果路径已经以 `/chat/completions` 结尾，就直接使用，
   不会出现 `.../chat/completions/chat/completions`。
 - 带 query / fragment 的地址会把 `/chat/completions` 插在它们前面。
-- 模型名称在发送前统一 `Trim()` + 转小写：`GLM-4-Flash ` → `glm-4-flash`。
+- 模型名称发送前统一 `Trim()`；不含 `/` 时转小写（`GLM-4-Flash ` → `glm-4-flash`），
+  含 `/` 的路由型 ID（如 SiliconFlow 的 `Qwen/Qwen2.5-7B-Instruct`、OpenRouter 的 `vendor/model`）保持原样只去空格。
 - 保存设置时也会归一化 Base URL 与模型名，重新打开设置页看到的就是实际发送值。
 
-### 从 QQ 调课插件导入
+### 从其他插件一键导入
 
-首次启动时，如果本插件 Key 为空，会自动读取同级插件的配置：
+首次启动时，如果本插件 Key 为空，会自动读取同级 QQ 调课同步插件的配置。也可以手动一键导入：
 
 ```text
-data/Config/Plugins/qq.classsync/Settings.json
+data/Config/Plugins/qq.classsync/Settings.json                     # QQ 调课：读取 AiApiKey / AiBaseUrl / AiModel
+data/Config/Plugins/ClassIsland.AISmartClass/aisettings.json      # AIIsland：读取 endpoint / apiKey / model
 ```
 
-读取 `AiApiKey` / `AiBaseUrl` / `AiModel`。设置页也有「从 QQ 调课插件导入」按钮，可手动重新导入。
+设置页和欢迎向导里都有「从 QQ 调课插件导入」「从 AIIsland 导入配置」按钮，可手动一键复用。
+AIIsland 的 `endpoint` 已是完整的 `.../chat/completions` 地址，导入后插件不会重复拼接。
 导入过程只读本地文件、不联网，Key 不会写进日志。
 
 ### 生成规则与回退
@@ -245,6 +254,7 @@ data/Config/Plugins/qq.classsync/Settings.json
 | AI 超时 | 8 秒 | 3–20 秒 |
 | 蛋糕雨 | 开 | 透明置顶 Canvas，24 个 Emoji |
 | 特效持续时间 | 5 秒 | 3–10 秒滑块 |
+| 欢迎向导 | 首次启动弹一次 | 三步：导入名单 → 配置 AI → 设置时间；完成或跳过后不再自动弹，设置页可手动重开 |
 
 ## 性能设计
 
@@ -278,7 +288,7 @@ bin/Release/net8.0/BirthdayPlus.dll
 
 ```bash
 cd bin/Release/net8.0
-zip -9 ../../../dist/BirthdayPlus-1.1.1.cipx \
+zip -9 ../../../dist/BirthdayPlus-1.2.0.cipx \
   BirthdayPlus.dll BirthdayPlus.pdb BirthdayPlus.deps.json \
   BirthdayPlus.runtimeconfig.json manifest.yml icon.png README.md birthday.sample.json
 ```
@@ -293,8 +303,8 @@ BirthdayPlus/
 ├── Components/          # 主界面生日卡片
 ├── Effects/             # 透明置顶蛋糕雨
 ├── Models/              # 名单、祝福、快照模型
-├── Services/            # 名单读取、容错导入解析、调度、AI、状态、日志
-├── Settings/            # 配置模型与设置页
+├── Services/            # 名单读取、容错导入解析、AI 导入器、调度、状态、日志、首启向导服务
+├── Settings/            # 配置模型、设置页、欢迎向导窗口
 ├── tools/               # 图标生成脚本
 ├── birthday.sample.json # 名单模板（唯一允许提交的名单文件）
 ├── manifest.yml         # 插件清单
@@ -321,6 +331,13 @@ BirthdayPlus/
 3. 不要在学生数据、截图或日志中暴露真实姓名与生日。
 
 ## 更新日志
+
+### v1.2.0
+
+- 新增三步欢迎向导：首次启动自动弹「导入名单 → 配置 AI → 设置时间」，完成或跳过后不再自动弹；设置页可手动重开。
+- 新增一键适配 AIIsland：自动读取 `ClassIsland.AISmartClass/aisettings.json` 的 `endpoint` / `apiKey` / `model`，设置页与向导均可一键导入。
+- 模型名归一升级：含 `/` 的路由型 ID（SiliconFlow / OpenRouter 的 `vendor/model`）保持原样只去空格，其余强制小写，避免误伤大小写敏感的服务商。
+- AIIsland 的完整 `.../chat/completions` 接口地址导入后不会重复拼接（复用 v1.1.1 的 URL 防呆）。
 
 ### v1.1.1
 

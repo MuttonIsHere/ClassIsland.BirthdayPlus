@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag, for example v1.1.1"
+        description: "Release tag, for example v1.2.0"
         required: true
-        default: "v1.1.1"
+        default: "v1.2.0"
 
 permissions:
   contents: write
@@ -75,8 +75,10 @@ jobs:
           body: |
             ClassIsland 班级生日惊喜组件 **BirthdayPlus ${{ env.CIPX_VERSION }}**。
 
+            - **新手欢迎向导**：首次启动弹三步向导——导入名单 → 配置 AI → 设置时间，一步到位
+            - **一键复用 AIIsland**：自动读取本机 AIIsland（ClassIsland.AISmartClass）的接口 / Key / 模型
+            - **模型名智能归一**：`vendor/model` 路由型 ID 保持原样只去空格，其余强制小写
             - **接口防呆**：Base URL 已包含 `/chat/completions` 时不重复拼接；末尾多余 `/` 自动清理
-            - **模型名归一**：模型名称自动 `Trim` + 全小写，`GLM-4-Flash` → `glm-4-flash`
             - **全渠道导入**：TXT / CSV 文件、剪贴板文本，兼容逗号、空格、制表符、分号、竖线
             - **表格可视化编辑**：姓名 / 生日 / 标签直接改，支持新增、删除、自动保存
             - **坏行不崩溃**：跳过格式错误的行，并在设置页提示「第 X 行格式错误」

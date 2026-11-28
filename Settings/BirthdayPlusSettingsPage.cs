@@ -457,9 +457,12 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         };
         var importButton = MakeButton("从 QQ 调课插件导入");
         importButton.Click += OnImportClick;
+        var importAiIslandButton = MakeButton("从 AIIsland 导入配置");
+        importAiIslandButton.Click += OnImportAiIslandClick;
         _testButton = MakeButton("测试 AI 祝福");
         _testButton.Click += OnTestAiClick;
         aiButtons.Children.Add(importButton);
+        aiButtons.Children.Add(importAiIslandButton);
         aiButtons.Children.Add(_testButton);
         root.Children.Add(aiButtons);
 
@@ -520,10 +523,19 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         root.Children.Add(Divider());
 
         // 6 · 保存
+        var saveRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Margin = new Thickness(0, 4, 0, 6),
+        };
         var saveButton = MakeButton("保存并应用");
         saveButton.Click += OnSaveClick;
-        saveButton.Margin = new Thickness(0, 4, 0, 6);
-        root.Children.Add(saveButton);
+        var wizardButton = MakeButton("重新运行欢迎向导");
+        wizardButton.Click += OnRunWizardClick;
+        saveRow.Children.Add(saveButton);
+        saveRow.Children.Add(wizardButton);
+        root.Children.Add(saveRow);
 
         _statusText = new TextBlock
         {
@@ -1497,6 +1509,21 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         }
     }
 
+    private void OnRunWizardClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        try
+        {
+            ReadControls();
+            _settings.Normalize();
+            _settings.TrySave(_configFolder);
+            WelcomeWizardWindow.ShowOnce(_settings, _repository, _ai, _state, _configFolder);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("打开欢迎向导失败：" + ex.Message, false);
+        }
+    }
+
     private void OnReloadClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         try
@@ -1551,6 +1578,28 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             else
             {
                 SetStatus("没找到 qq.classsync 的 AI 配置（或 Key 为空）。请手动填写。", false);
+            }
+        }
+        catch (Exception ex)
+        {
+            SetStatus("导入失败：" + ex.Message, false);
+        }
+    }
+
+    private void OnImportAiIslandClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        try
+        {
+            if (_settings.TryImportFromAiIsland(_configFolder))
+            {
+                _settings.Normalize();
+                _settings.TrySave(_configFolder);
+                SyncControls();
+                SetStatus("已从 AIIsland 导入 AI 配置（接口 / 模型 / Key）。", true);
+            }
+            else
+            {
+                SetStatus("没找到 AIIsland 的配置（或 Key 为空）。请手动填写。", false);
             }
         }
         catch (Exception ex)
