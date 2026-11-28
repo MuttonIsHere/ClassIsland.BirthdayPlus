@@ -101,8 +101,8 @@ public sealed class BirthdayPlusSettings
         AiTimeoutSeconds = Math.Clamp(AiTimeoutSeconds, 3, 20);
 
         AiApiKey = (AiApiKey ?? string.Empty).Trim();
-        AiBaseUrl = (AiBaseUrl ?? string.Empty).Trim();
-        AiModel = (AiModel ?? string.Empty).Trim();
+        AiBaseUrl = AiProviderPresets.NormalizeBaseUrl(AiBaseUrl);
+        AiModel = AiProviderPresets.NormalizeModelName(AiModel);
         AiImportedFrom = (AiImportedFrom ?? string.Empty).Trim();
     }
 

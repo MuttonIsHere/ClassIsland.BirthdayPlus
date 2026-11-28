@@ -92,14 +92,16 @@ public sealed class AiBlessingService
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_settings.AiTimeoutSeconds, 3, 20)));
 
-            var baseUrl = AiProviderPresets.NormalizeBaseUrl(_settings.AiBaseUrl);
-            var endpoint = baseUrl.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
-                ? baseUrl
-                : baseUrl + "/chat/completions";
+            var endpoint = AiProviderPresets.BuildChatCompletionsUrl(_settings.AiBaseUrl);
+            if (endpoint.Length == 0)
+            {
+                PluginLog.Warn("AI 祝福失败：Base URL 为空，回退本地文案");
+                return new BlessingResult(fallback, false, "Base URL 为空");
+            }
 
             var payload = new Dictionary<string, object?>
             {
-                ["model"] = _settings.AiModel.Trim(),
+                ["model"] = AiProviderPresets.NormalizeModelName(_settings.AiModel),
                 ["temperature"] = 1.15,
                 ["max_tokens"] = 120,
                 ["messages"] = new object[]

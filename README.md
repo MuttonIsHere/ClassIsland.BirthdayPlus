@@ -39,6 +39,7 @@
 - **表格可视化编辑**：设置页直接改姓名 / 生日 / 标签，支持新增、删除，修改后静默写回 JSON。
 - **坏行不崩溃**：格式错误的行自动跳过，并提示「第 X 行格式错误」。
 - **AI 专属签文**：兼容任意 OpenAI 风格的 `/chat/completions` 接口，默认限制 30 字。
+- **接口防呆**：Base URL 已含 `/chat/completions` 时不会重复拼接；模型名自动 `Trim` + 小写。
 - **轻量蛋糕雨**：透明置顶 Avalonia 窗口 + Canvas，固定 24 个 Emoji `TextBlock`，约 30fps，结束即销毁。
 - **两种名单格式**：`birthday.json` / `birthday.csv`，支持姓名、生日月日、性格标签。
 - **失败静默回退**：AI 未配置、超时、断网、限流、Key 错误，一律显示本地兜底祝福，不弹红错、不卡宿主。
@@ -90,7 +91,7 @@
 └── logs/              # 插件日志
 ```
 
-确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.1.0.0)`；
+确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.1.1.0)`；
 插件日志在 `data/Config/Plugins/mutton.birthdayplus/logs/birthdayplus-yyyyMMdd.log`。
 
 ### 添加组件
@@ -188,11 +189,21 @@
 | --- | --- |
 | 启用 AI | 关闭后直接使用本地兜底文案，不发起网络请求 |
 | 服务商预设 | DeepSeek、智谱 GLM、Kimi、通义千问、豆包（火山方舟）、OpenAI、硅基流动、OpenRouter、自定义 |
-| Base URL | 例如 `https://api.deepseek.com/v1`；插件会自动补 `/chat/completions` |
-| 模型名称 | 例如 `deepseek-chat`、`glm-4`、`qwen-plus` |
+| Base URL | 例如 `https://api.deepseek.com/v1`；也可以直接填完整的 `.../chat/completions` |
+| 模型名称 | 例如 `deepseek-chat`、`glm-4`、`qwen-plus`；发送前自动 `Trim` + 小写 |
 | API Key | 只保存在本机 `settings.json`，不会写入日志 |
 | AI 超时 | 默认 8 秒，可调 3–20 秒 |
 | 本地兜底祝福 | 支持 `{name}` 占位符；AI 失败时直接展示 |
+
+### URL 与模型名防呆
+
+- Base URL 可以填 `https://api.deepseek.com/v1`，也可以直接填智谱的完整地址
+  `https://open.bigmodel.cn/api/paas/v4/chat/completions`。
+- 拼接前会先 `TrimEnd('/')` 去掉末尾多余斜杠；如果路径已经以 `/chat/completions` 结尾，就直接使用，
+  不会出现 `.../chat/completions/chat/completions`。
+- 带 query / fragment 的地址会把 `/chat/completions` 插在它们前面。
+- 模型名称在发送前统一 `Trim()` + 转小写：`GLM-4-Flash ` → `glm-4-flash`。
+- 保存设置时也会归一化 Base URL 与模型名，重新打开设置页看到的就是实际发送值。
 
 ### 从 QQ 调课插件导入
 
@@ -267,7 +278,7 @@ bin/Release/net8.0/BirthdayPlus.dll
 
 ```bash
 cd bin/Release/net8.0
-zip -9 ../../../dist/BirthdayPlus-1.1.0.cipx \
+zip -9 ../../../dist/BirthdayPlus-1.1.1.cipx \
   BirthdayPlus.dll BirthdayPlus.pdb BirthdayPlus.deps.json \
   BirthdayPlus.runtimeconfig.json manifest.yml icon.png README.md birthday.sample.json
 ```
@@ -310,6 +321,13 @@ BirthdayPlus/
 3. 不要在学生数据、截图或日志中暴露真实姓名与生日。
 
 ## 更新日志
+
+### v1.1.1
+
+- Base URL 智能拼接：已包含 `/chat/completions` 时直接使用，不再重复追加。
+- 拼接前 `TrimEnd('/')` 清理末尾多余斜杠；带 query / fragment 的地址也能正确插入后缀。
+- 模型名称发送前自动 `Trim()` + 转小写，例如 `GLM-4-Flash` → `glm-4-flash`。
+- 保存设置时同步归一化 Base URL 与模型名，避免设置页显示与实际请求不一致。
 
 ### v1.1.0
 

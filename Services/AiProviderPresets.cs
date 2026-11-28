@@ -47,6 +47,34 @@ public static class AiProviderPresets
         return value.TrimEnd('/');
     }
 
+    /// <summary>
+    /// 智能拼接 chat/completions 地址：
+    ///   · Base URL 已经是完整 .../chat/completions 时原样使用，绝不重复追加；
+    ///   · 末尾多余的 / 先 TrimEnd('/')；
+    ///   · 有 query / fragment 时把后缀插在它们前面。
+    /// </summary>
+    public static string BuildChatCompletionsUrl(string? baseUrl)
+    {
+        var normalized = NormalizeBaseUrl(baseUrl);
+        if (normalized.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        var cutIndex = normalized.IndexOfAny(new[] { '?', '#' });
+        var head = cutIndex >= 0 ? normalized[..cutIndex] : normalized;
+        var tail = cutIndex >= 0 ? normalized[cutIndex..] : string.Empty;
+        head = head.TrimEnd('/');
+
+        return head.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
+            ? head + tail
+            : head + "/chat/completions" + tail;
+    }
+
+    /// <summary>模型 ID 统一 Trim + 小写，兼容智谱等对大小写敏感的服务商。</summary>
+    public static string NormalizeModelName(string? model)
+        => (model ?? string.Empty).Trim().ToLowerInvariant();
+
     public static AiProviderPreset? Match(string? baseUrl)
     {
         var normalized = NormalizeBaseUrl(baseUrl);
