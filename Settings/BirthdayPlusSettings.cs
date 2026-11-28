@@ -78,6 +78,12 @@ public sealed class BirthdayPlusSettings
     /// <summary>全屏炸屏文字字体（系统字体名）。默认微软雅黑，留空同样回退微软雅黑。</summary>
     public string EffectFontFamily { get; set; } = "Microsoft YaHei";
 
+    /// <summary>
+    /// 星座幸运色背景：按寿星星座每天从免费运势接口取 luckyColor，
+    /// 用作全屏径向渐变的中心色。关闭后回到默认金色 + 深空黑。
+    /// </summary>
+    public bool ZodiacThemeEnabled { get; set; } = true;
+
     /// <summary>旧版（v1.2.2 及更早）的蛋糕雨开关，保留用于配置迁移与向后兼容。</summary>
     public bool CakeRainEnabled { get; set; } = true;
 

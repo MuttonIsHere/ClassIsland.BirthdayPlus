@@ -518,7 +518,7 @@ public sealed class BirthdayRepository
             return false;
         }
 
-        // 带分隔符：1999-11-27 / 11-27 / 1999/11/27
+        // 带分隔符：1999-11-27 / 11-27 / 1999/11/27 / 12/08/15
         var parts = text.Split(new[] { '-', '/', '.', '_', ' ' }, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length >= 3)
         {
@@ -530,6 +530,21 @@ public sealed class BirthdayRepository
             if (parts[2].Length == 4)
             {
                 return Build(parts[2], parts[0], parts[1], out monthDay, out birthDate);
+            }
+
+            // v1.2.5：两位年份。老师习惯写 YY/MM/DD（12/08/15 → 2012-08-15），
+            // 但 Excel 也常导出 MM/DD/YY（08/15/12），所以先按前者解析，失败再试后者。
+            if (parts[0].Length == 2 && parts[1].Length <= 2 && parts[2].Length <= 2)
+            {
+                if (Build(ExpandTwoDigitYear(parts[0]), parts[1], parts[2], out monthDay, out birthDate))
+                {
+                    return true;
+                }
+
+                if (Build(ExpandTwoDigitYear(parts[2]), parts[0], parts[1], out monthDay, out birthDate))
+                {
+                    return true;
+                }
             }
 
             return false;
@@ -546,6 +561,26 @@ public sealed class BirthdayRepository
     /// <summary>兼容旧调用：只取 MM-dd，忽略年份。</summary>
     public static bool TryNormalizeBirthday(string? raw, out string monthDay)
         => TryParseBirthDate(raw, out monthDay, out _);
+
+    /// <summary>
+    /// 两位数年份补全：90 及以上补 19，其余补 20（老师习惯：95 → 1995，12 → 2012）。
+    /// 额外一层防呆：若补 20 后落到未来（如 89 → 2089），改补 19，避免「未来出生」。
+    /// </summary>
+    private static string ExpandTwoDigitYear(string twoDigits)
+    {
+        if (!int.TryParse(twoDigits, out var value) || value is < 0 or > 99)
+        {
+            return twoDigits;
+        }
+
+        var year = value >= 90 ? 1900 + value : 2000 + value;
+        if (year > DateTime.Now.Year + 1)
+        {
+            year -= 100;
+        }
+
+        return year.ToString("0000");
+    }
 
     private static bool Build(string yearText, string monthText, string dayText, out string monthDay, out DateOnly? birthDate)
     {

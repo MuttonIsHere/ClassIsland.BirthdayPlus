@@ -25,6 +25,7 @@ public sealed class BirthdayScheduler : BackgroundService
     private readonly BirthdayCacheStore _cache;
     private readonly CakeRainService _rain;
     private readonly FireworksService _fireworks;
+    private readonly ZodiacColorService _zodiac;
 
     private DateOnly? _lastRunDate;
     private int _busy;
@@ -37,7 +38,8 @@ public sealed class BirthdayScheduler : BackgroundService
         BirthdayState state,
         BirthdayCacheStore cache,
         CakeRainService rain,
-        FireworksService fireworks)
+        FireworksService fireworks,
+        ZodiacColorService zodiac)
     {
         _settings = settings;
         _repository = repository;
@@ -46,6 +48,7 @@ public sealed class BirthdayScheduler : BackgroundService
         _cache = cache;
         _rain = rain;
         _fireworks = fireworks;
+        _zodiac = zodiac;
     }
 
     public bool IsBusy => Volatile.Read(ref _busy) != 0;
@@ -142,7 +145,7 @@ public sealed class BirthdayScheduler : BackgroundService
 
             if (_settings.EffectsEnabled)
             {
-                await PlayEffectAsync();
+                await PlayEffectAsync(PrefetchThemeAsync(todays, today));
             }
 
             if (isDemo)
@@ -278,6 +281,9 @@ public sealed class BirthdayScheduler : BackgroundService
                 return "今日无生日";
             }
 
+            // 幸运色请求与 AI 生成并行：播特效时基本已就绪，不会凭空多等几秒。
+            var themeTask = PrefetchThemeAsync(todays, today);
+
             IReadOnlyList<BirthdayWish> wishes;
             try
             {
@@ -300,7 +306,7 @@ public sealed class BirthdayScheduler : BackgroundService
 
             if (playEffect)
             {
-                await PlayEffectAsync();
+                await PlayEffectAsync(themeTask);
             }
 
             var aiCount = wishes.Count(w => w.FromAi);
@@ -327,7 +333,8 @@ public sealed class BirthdayScheduler : BackgroundService
     /// 按用户选择的模式播放特效，并在播放前做一次内存守门：
     ///   炸屏（&lt;500MB 降级为蛋糕雨）→ 蛋糕雨（&lt;300MB 直接跳过）→ 只显示文字。
     /// </summary>
-    private async Task PlayEffectAsync()
+    /// <param name="themeTask">已提前启动的幸运色任务；null 时不使用主题（默认金色）。</param>
+    private async Task PlayEffectAsync(Task<ZodiacTheme?>? themeTask = null)
     {
         try
         {
@@ -354,7 +361,8 @@ public sealed class BirthdayScheduler : BackgroundService
                 case EffectMode.Fireworks:
                     var text = _state.Snapshot().CelebrationText;
                     var fireworksSeconds = _settings.FireworksDurationSeconds;
-                    await Dispatcher.UIThread.InvokeAsync(() => _fireworks.Play(fireworksSeconds, text));
+                    var theme = themeTask is null ? null : await themeTask;
+                    await Dispatcher.UIThread.InvokeAsync(() => _fireworks.Play(fireworksSeconds, text, theme));
                     break;
 
                 case EffectMode.CakeRain:
@@ -372,6 +380,39 @@ public sealed class BirthdayScheduler : BackgroundService
         {
             // 特效永远只是锦上添花：失败只记日志，绝不能影响祝福上屏。
             PluginLog.Warn("生日特效播放失败（已忽略）：" + ex.GetType().Name);
+        }
+    }
+
+    /// <summary>提前启动幸运色请求（与 AI 生成并行）。关闭主题时返回 null 主题。</summary>
+    private Task<ZodiacTheme?> PrefetchThemeAsync(IReadOnlyList<BirthdayStudent> students, DateOnly date)
+    {
+        if (!_settings.ZodiacThemeEnabled)
+        {
+            return Task.FromResult<ZodiacTheme?>(null);
+        }
+
+        var birthday = students.FirstOrDefault()?.Birthday ?? "";
+        return ResolveThemeAsync(birthday, date);
+    }
+
+    /// <summary>取主题，最多等 3 秒；任何失败都回退到该星座的默认色，绝不影响祝福上屏。</summary>
+    private async Task<ZodiacTheme?> ResolveThemeAsync(string birthday, DateOnly date)
+    {
+        try
+        {
+            var cached = _zodiac.Peek(birthday, date);
+            if (cached is not null)
+            {
+                return cached;
+            }
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            return await _zodiac.GetThemeAsync(birthday, date, cts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Warn("星座幸运色不可用（回退默认配色）：" + ex.GetType().Name);
+            return null;
         }
     }
 

@@ -25,6 +25,7 @@ birthday.csv
 # Per-machine plugin config and AI keys.
 settings.json
 state-cache.json
+zodiac-color-cache.json
 logs/
 *.log
 

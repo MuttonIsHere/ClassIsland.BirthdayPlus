@@ -44,18 +44,19 @@ public sealed class FireworksService
     public static Action<string>? DiagnosticSink;
 
     /// <summary>在 UI 线程调用。duration 只取 5 / 8 / 10；重复调用会先收掉上一场。</summary>
-    public void Play(int durationSeconds, string celebrationText)
+    /// <param name="theme">星座幸运色主题；null 时使用默认金色 + 深空黑。</param>
+    public void Play(int durationSeconds, string celebrationText, ZodiacTheme? theme = null)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => Play(durationSeconds, celebrationText));
+            Dispatcher.UIThread.Post(() => Play(durationSeconds, celebrationText, theme));
             return;
         }
 
         try
         {
             Stop();
-            Start(durationSeconds, celebrationText);
+            Start(durationSeconds, celebrationText, theme);
         }
         catch (Exception ex)
         {
@@ -104,7 +105,7 @@ public sealed class FireworksService
         }
     }
 
-    private void Start(int durationSeconds, string celebrationText)
+    private void Start(int durationSeconds, string celebrationText, ZodiacTheme? theme)
     {
         _duration = durationSeconds switch
         {
@@ -125,7 +126,7 @@ public sealed class FireworksService
         var height = Math.Max(240, bounds.Height / scaling);
 
         var fontFamily = ResolveFontFamily(_settings?.EffectFontFamily);
-        var stage = new ParticleStage(_random, celebrationText, fontFamily);
+        var stage = new ParticleStage(_random, celebrationText, fontFamily, theme);
 
         var window = new Window
         {
@@ -213,7 +214,8 @@ public sealed class FireworksService
 
         PluginLog.Info(
             $"炸屏特效开始：{ParticleStage.ParticleCount} 个粒子，{_duration:0} 秒，60fps，" +
-            $"屏幕 {bounds.Width}x{bounds.Height}@{scaling:0.##}x，窗口 {width:0}x{height:0} DIP，字体 {fontFamily.Name}");
+            $"屏幕 {bounds.Width}x{bounds.Height}@{scaling:0.##}x，窗口 {width:0}x{height:0} DIP，" +
+            $"字体 {fontFamily.Name}，主题 {(theme is null ? "默认金色" : theme.Describe())}");
     }
 
     private void OnTick(object? sender, EventArgs e)
@@ -378,9 +380,17 @@ public sealed class FireworksService
         private readonly TransformGroup _group;
         private readonly BlurEffect _textBlur = new() { Radius = 26 };
 
-        public ParticleStage(Random random, string celebrationText, FontFamily fontFamily)
+        public ParticleStage(Random random, string celebrationText, FontFamily fontFamily, ZodiacTheme? theme)
         {
-            _canvas = new ParticleCanvas(random)
+            var accent = theme?.Accent ?? Color.Parse("#FFD98A");
+            var glow = theme?.Color ?? Color.Parse("#FFB300");
+
+            // 描边跟着主题走：主题色压到很深，比纯黑更协调，也保证任何背景下的对比度。
+            var outline = theme is null
+                ? Color.Parse("#120610")
+                : ZodiacPalette.Mix(theme.Color, Color.Parse("#05030A"), 0.86);
+
+            _canvas = new ParticleCanvas(random, theme)
             {
                 // 整个自绘层加一点模糊：光斑会晕开，像真的在发光。
                 Effect = new BlurEffect { Radius = 2.4 },
@@ -396,17 +406,17 @@ public sealed class FireworksService
             // 1) 粗描边：深色文字向 8 个方向偏移，叠在底层
             foreach (var (offsetX, offsetY) in OutlineOffsets)
             {
-                var outline = CreateText(text, new SolidColorBrush(Color.Parse("#120610")), fontFamily);
-                outline.RenderTransform = new TranslateTransform(offsetX, offsetY);
-                _textPanel.Children.Add(outline);
-                _textLayers.Add(outline);
+                var outlineLayer = CreateText(text, new SolidColorBrush(outline), fontFamily);
+                outlineLayer.RenderTransform = new TranslateTransform(offsetX, offsetY);
+                _textPanel.Children.Add(outlineLayer);
+                _textLayers.Add(outlineLayer);
             }
 
-            // 2) 发光层：金色 DropShadow，给整行字套一层光晕
-            _glowText = CreateText(text, new SolidColorBrush(Color.Parse("#FFD98A")), fontFamily);
+            // 2) 发光层：主题色 DropShadow，给整行字套一层光晕
+            _glowText = CreateText(text, new SolidColorBrush(accent), fontFamily);
             _glowText.Effect = new DropShadowEffect
             {
-                Color = Color.Parse("#FFB300"),
+                Color = glow,
                 BlurRadius = 52,
                 OffsetX = 0,
                 OffsetY = 0,
@@ -415,7 +425,7 @@ public sealed class FireworksService
             _textPanel.Children.Add(_glowText);
             _textLayers.Add(_glowText);
 
-            // 3) 主文字：白 → 浅金渐变 + 对焦模糊
+            // 3) 主文字：白 → 主题高光渐变 + 对焦模糊
             _mainText = CreateText(
                 text,
                 new LinearGradientBrush
@@ -425,8 +435,8 @@ public sealed class FireworksService
                     GradientStops = new GradientStops
                     {
                         new GradientStop(Color.Parse("#FFFFFF"), 0.0),
-                        new GradientStop(Color.Parse("#FFF3D6"), 0.45),
-                        new GradientStop(Color.Parse("#FFD98A"), 1.0),
+                        new GradientStop(ZodiacPalette.Mix(accent, Colors.White, 0.30), 0.45),
+                        new GradientStop(accent, 1.0),
                     },
                 },
                 fontFamily);
@@ -546,7 +556,8 @@ public sealed class FireworksService
         private const int ColorCount = 6;
         private const int AlphaSteps = 8;
 
-        private static readonly Color[] Palette =
+        /// <summary>没有星座主题时的默认六色（保持 v1.2.4 观感）。</summary>
+        private static readonly Color[] DefaultPalette =
         {
             Color.Parse("#FFD166"),
             Color.Parse("#FF6B9D"),
@@ -556,16 +567,18 @@ public sealed class FireworksService
             Color.Parse("#FF9F1C"),
         };
 
-        private static readonly RadialGradientBrush[][] GlowBrushes = BuildGlowBrushes();
-        private static readonly IBrush[][] CoreBrushes = BuildCoreBrushes();
-        private static readonly Pen[][] TrailPens = BuildTrailPens();
-        private static readonly Pen[][] WavePens = BuildWavePens();
-        private static readonly RadialGradientBrush CenterFlash = BuildCenterFlash();
-        private static readonly IBrush DimBrush = new SolidColorBrush(Color.Parse("#F504020C"));
-
         private readonly Random _random;
         private readonly Particle[] _particles;
         private readonly Shockwave[] _waves;
+
+        // 以下画笔在开播时按主题色一次性预构建（6 色 × 8 档亮度），逐帧只读，零分配。
+        private readonly RadialGradientBrush[][] _glowBrushes;
+        private readonly IBrush[][] _coreBrushes;
+        private readonly Pen[][] _trailPens;
+        private readonly Pen[][] _wavePens;
+        private readonly RadialGradientBrush _centerFlash;
+        private readonly IBrush _dimBrush;
+        private readonly IBrush _auraBrush;
 
         private double _width;
         private double _height;
@@ -573,11 +586,20 @@ public sealed class FireworksService
         private double _elapsed;
         private bool _released;
 
-        public ParticleCanvas(Random random)
+        public ParticleCanvas(Random random, ZodiacTheme? theme)
         {
             _random = random;
             _particles = new Particle[ParticleStage.ParticleCount];
             _waves = new Shockwave[4];
+
+            var palette = BuildPalette(theme);
+            _glowBrushes = BuildGlowBrushes(palette);
+            _coreBrushes = BuildCoreBrushes();
+            _trailPens = BuildTrailPens(palette);
+            _wavePens = BuildWavePens(palette);
+            _centerFlash = BuildCenterFlash(theme);
+            _dimBrush = BuildDimBrush(theme);
+            _auraBrush = BuildAuraBrush(theme);
 
             for (var i = 0; i < _particles.Length; i++)
             {
@@ -708,8 +730,13 @@ public sealed class FireworksService
                 return;
             }
 
-            // 0) 全屏暗化：画在自绘层里，与粒子/文字共享同一坐标系，保证铺满整块屏幕。
-            context.DrawRectangle(DimBrush, null, new Rect(0, 0, _width, _height));
+            // 0) 全屏底色：把幸运色压暗后的「染色夜空」，彻底告别死板的纯黑。
+            var screen = new Rect(0, 0, _width, _height);
+            context.DrawRectangle(_dimBrush, null, screen);
+
+            // 0.1) 中心幸运色光晕：径向渐变向四周淡出。
+            //      透明度由 ZodiacPalette 按亮度算好——亮色更透、暗色更实，保证文字压得住。
+            context.DrawRectangle(_auraBrush, null, screen);
 
             // 1) 中心闪光：开局 0.28 秒的「高光冲击」
             var flash = Math.Clamp(1 - _elapsed / 0.28, 0, 1);
@@ -718,7 +745,7 @@ public sealed class FireworksService
                 using (context.PushOpacity(flash * 0.9))
                 {
                     var radius = Math.Min(_width, _height) * 0.55;
-                    context.DrawEllipse(CenterFlash, null, _center, radius, radius);
+                    context.DrawEllipse(_centerFlash, null, _center, radius, radius);
                 }
             }
 
@@ -738,7 +765,7 @@ public sealed class FireworksService
                 }
 
                 var radius = wave.MaxRadius * EaseOutCubic(progress);
-                var penSet = WavePens[wave.ColorIndex];
+                var penSet = _wavePens[wave.ColorIndex];
                 var index = Math.Clamp((int)((1 - progress) * (penSet.Length - 1)), 0, penSet.Length - 1);
                 var pen = penSet[index];
 
@@ -763,23 +790,23 @@ public sealed class FireworksService
                 if (dx * dx + dy * dy > 0.6)
                 {
                     context.DrawLine(
-                        TrailPens[p.ColorIndex][alphaIndex],
+                        _trailPens[p.ColorIndex][alphaIndex],
                         new Point(p.PrevX, p.PrevY),
                         new Point(p.X, p.Y));
                 }
 
                 var glowRadius = p.Radius * (2.6 + lifeRatio * 1.8);
-                context.DrawEllipse(GlowBrushes[p.ColorIndex][alphaIndex], null, new Point(p.X, p.Y), glowRadius, glowRadius);
-                context.DrawEllipse(CoreBrushes[p.ColorIndex][alphaIndex], null, new Point(p.X, p.Y), p.Radius * lifeRatio, p.Radius * lifeRatio);
+                context.DrawEllipse(_glowBrushes[p.ColorIndex][alphaIndex], null, new Point(p.X, p.Y), glowRadius, glowRadius);
+                context.DrawEllipse(_coreBrushes[p.ColorIndex][alphaIndex], null, new Point(p.X, p.Y), p.Radius * lifeRatio, p.Radius * lifeRatio);
             }
         }
 
-        private static RadialGradientBrush[][] BuildGlowBrushes()
+        private static RadialGradientBrush[][] BuildGlowBrushes(Color[] palette)
         {
             var result = new RadialGradientBrush[ColorCount][];
             for (var c = 0; c < ColorCount; c++)
             {
-                var color = Palette[c];
+                var color = palette[c];
                 result[c] = new RadialGradientBrush[AlphaSteps];
                 for (var a = 0; a < AlphaSteps; a++)
                 {
@@ -819,12 +846,12 @@ public sealed class FireworksService
             return result;
         }
 
-        private static Pen[][] BuildTrailPens()
+        private static Pen[][] BuildTrailPens(Color[] palette)
         {
             var result = new Pen[ColorCount][];
             for (var c = 0; c < ColorCount; c++)
             {
-                var color = Palette[c];
+                var color = palette[c];
                 result[c] = new Pen[AlphaSteps];
                 for (var a = 0; a < AlphaSteps; a++)
                 {
@@ -836,12 +863,12 @@ public sealed class FireworksService
             return result;
         }
 
-        private static Pen[][] BuildWavePens()
+        private static Pen[][] BuildWavePens(Color[] palette)
         {
             var result = new Pen[ColorCount][];
             for (var c = 0; c < ColorCount; c++)
             {
-                var color = Palette[c];
+                var color = palette[c];
                 result[c] = new Pen[AlphaSteps];
                 for (var a = 0; a < AlphaSteps; a++)
                 {
@@ -853,19 +880,88 @@ public sealed class FireworksService
             return result;
         }
 
-        private static RadialGradientBrush BuildCenterFlash() => new()
+        private static RadialGradientBrush BuildCenterFlash(ZodiacTheme? theme)
         {
-            Center = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
-            GradientOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
-            RadiusX = new RelativeScalar(0.5, RelativeUnit.Relative),
-            RadiusY = new RelativeScalar(0.5, RelativeUnit.Relative),
-            GradientStops = new GradientStops
+            var color = theme?.Color ?? Color.Parse("#FFD2A0");
+            return new RadialGradientBrush
             {
-                new GradientStop(Color.FromArgb(230, 255, 250, 235), 0),
-                new GradientStop(Color.FromArgb(90, 255, 210, 160), 0.35),
-                new GradientStop(Color.FromArgb(0, 255, 180, 120), 1),
-            },
-        };
+                Center = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+                GradientOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+                RadiusX = new RelativeScalar(0.5, RelativeUnit.Relative),
+                RadiusY = new RelativeScalar(0.5, RelativeUnit.Relative),
+                GradientStops = new GradientStops
+                {
+                    new GradientStop(Color.FromArgb(230, 255, 250, 235), 0),
+                    new GradientStop(Color.FromArgb(90, color.R, color.G, color.B), 0.35),
+                    new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), 1),
+                },
+            };
+        }
+
+        /// <summary>主题色系调色板：高光 / 主题 / 提亮 / 两个邻近色 / 白核。</summary>
+        private static Color[] BuildPalette(ZodiacTheme? theme)
+        {
+            if (theme is null)
+            {
+                return DefaultPalette;
+            }
+
+            var color = theme.Color;
+            return new[]
+            {
+                theme.Accent,
+                color,
+                ZodiacPalette.Mix(color, Colors.White, 0.30),
+                NudgeHue(color, 1),
+                NudgeHue(color, -1),
+                Colors.White,
+            };
+        }
+
+        /// <summary>邻近色：相邻通道一升一降，亮度大致不变，避免整屏只有一个色相。</summary>
+        private static Color NudgeHue(Color color, int direction)
+            => Color.FromRgb(
+                ClampByte(color.R + direction * 34),
+                ClampByte(color.G - direction * 14),
+                ClampByte(color.B + direction * 26));
+
+        /// <summary>不透明主题暗底：主题色压到约 10%，整屏像浸在幸运色里，而不是死黑。</summary>
+        private static IBrush BuildDimBrush(ZodiacTheme? theme)
+        {
+            if (theme is null)
+            {
+                return new SolidColorBrush(Color.Parse("#F504020C"));
+            }
+
+            var tint = ZodiacPalette.Mix(theme.Color, Color.Parse("#05030A"), 0.94);
+            return new SolidColorBrush(Color.FromArgb(250, tint.R, tint.G, tint.B));
+        }
+
+        /// <summary>中心径向光晕：中心幸运色 → 外围透明，透明度按亮度自适应。</summary>
+        private static IBrush BuildAuraBrush(ZodiacTheme? theme)
+        {
+            var color = theme?.Color ?? Color.Parse("#FFD166");
+            var alpha = theme?.AuraOpacity ?? 0.24;
+
+            var center = (byte)Math.Round(255 * alpha);
+            var middle = (byte)Math.Round(255 * alpha * 0.55);
+
+            return new RadialGradientBrush
+            {
+                Center = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+                GradientOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+                RadiusX = new RelativeScalar(0.92, RelativeUnit.Relative),
+                RadiusY = new RelativeScalar(0.92, RelativeUnit.Relative),
+                GradientStops = new GradientStops
+                {
+                    new GradientStop(Color.FromArgb(center, color.R, color.G, color.B), 0),
+                    new GradientStop(Color.FromArgb(middle, color.R, color.G, color.B), 0.50),
+                    new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), 1),
+                },
+            };
+        }
+
+        private static byte ClampByte(int value) => (byte)Math.Clamp(value, 0, 255);
 
         private static double EaseOutCubic(double t)
         {

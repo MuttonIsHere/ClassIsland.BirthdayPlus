@@ -4,7 +4,7 @@ description: 极轻量的班级生日惊喜组件：支持 TXT/CSV/剪贴板导�
 entranceAssembly: BirthdayPlus.dll
 url: "https://github.com/MuttonIsHere/ClassIsland.BirthdayPlus"
 apiVersion: 2.1.0.0
-version: 1.2.4.0
+version: 1.2.5.0
 author: Mutton
 repoOwner: MuttonIsHere
 repoName: ClassIsland.BirthdayPlus

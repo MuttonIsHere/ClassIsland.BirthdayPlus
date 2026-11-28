@@ -70,6 +70,23 @@ public static class RosterTextParser
 
         try
         {
+            // 冒号格式：「张三：2012/08/15」「李四: 08-15」「王五：12/08/15：学霸」。
+            // 中英文冒号都认；表头「姓名：生日」按空格探测后跳过，不会被当成数据。
+            if (raw.IndexOf('：') >= 0 || raw.IndexOf(':') >= 0)
+            {
+                var probe = SplitFields(raw.Replace('：', ' ').Replace(':', ' '));
+                if (IsHeader(probe))
+                {
+                    result.SkippedLines++;
+                    return;
+                }
+
+                if (TryParseColonLine(result, raw))
+                {
+                    return;
+                }
+            }
+
             var fields = SplitFields(raw);
             if (fields.Count == 0)
             {
@@ -85,7 +102,7 @@ public static class RosterTextParser
 
             if (fields.Count < 2)
             {
-                AddError(result, lineNumber, "字段不足（至少需要「姓名 生日」）");
+                AddError(result, lineNumber, "字段不足（至少需要「姓名 生日」，也支持「姓名：生日」）");
                 return;
             }
 
@@ -103,7 +120,7 @@ public static class RosterTextParser
 
             if (birthdayIndex < 0)
             {
-                AddError(result, lineNumber, "找不到生日（支持 11-27 / 11月27日 / 1999-11-27）");
+                AddError(result, lineNumber, "找不到生日（支持 11-27 / 11月27日 / 1999-11-27 / 2012/08/15）");
                 return;
             }
 
@@ -185,6 +202,82 @@ public static class RosterTextParser
 
     private static void AddError(RosterParseResult result, int lineNumber, string reason)
         => result.Errors.Add(new RosterParseError(lineNumber, reason));
+
+    /// <summary>
+    /// 解析「姓名：生日[: 标签]」这种记事本里最常见的写法。
+    /// 中英文冒号均可；姓名可在生日前或后；生日后剩余段全部按标签处理。
+    /// 冒号行解析不出生日时返回 false，交回通用逻辑（可能是带冒号的 CSV 标签，不能武断报错）。
+    /// </summary>
+    private static bool TryParseColonLine(RosterParseResult result, string raw)
+    {
+        var segments = raw
+            .Split(new[] { '：', ':' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(s => s.Trim().Trim('"', '\'', '“', '”', '‘', '’'))
+            .Where(s => s.Length > 0)
+            .ToList();
+
+        if (segments.Count < 2)
+        {
+            return false;
+        }
+
+        var birthdayIndex = -1;
+        var monthDay = "";
+        DateOnly? birthDate = null;
+        for (var i = 0; i < segments.Count; i++)
+        {
+            if (BirthdayRepository.TryParseBirthDate(segments[i], out monthDay, out birthDate))
+            {
+                birthdayIndex = i;
+                break;
+            }
+        }
+
+        if (birthdayIndex < 0)
+        {
+            return false;
+        }
+
+        var nameIndex = birthdayIndex == 0 ? 1 : 0;
+        if (nameIndex >= segments.Count)
+        {
+            return false;
+        }
+
+        var name = CleanName(segments[nameIndex]);
+        if (name.Length == 0)
+        {
+            return false;
+        }
+
+        var tags = new List<string>();
+        for (var i = 0; i < segments.Count; i++)
+        {
+            if (i == nameIndex || i == birthdayIndex)
+            {
+                continue;
+            }
+
+            foreach (var tag in TagSeparator.Split(segments[i]))
+            {
+                var value = tag.Trim().Trim('"', '\'', '“', '”', '‘', '’');
+                if (value.Length > 0)
+                {
+                    tags.Add(value);
+                }
+            }
+        }
+
+        result.Students.Add(new BirthdayStudent
+        {
+            Name = name,
+            Birthday = monthDay,
+            BirthDate = birthDate,
+            Tags = tags.Distinct(StringComparer.Ordinal).Take(12).ToArray(),
+        });
+
+        return true;
+    }
 
     private static bool IsHeader(IReadOnlyList<string> fields)
     {

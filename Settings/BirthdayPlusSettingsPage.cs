@@ -65,6 +65,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     private ComboBox? _fireworksDurationCombo;
     private ComboBox? _effectFontCombo;
     private TextBox? _effectFontBox;
+    private CheckBox? _zodiacThemeCheck;
     private Slider? _rainDurationSlider;
     private TextBlock? _durationLabel;
     private ComboBox? _cakeFpsCombo;
@@ -640,6 +641,19 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         };
         panel.Children.Add(_effectFontBox);
         panel.Children.Add(Hint("字体需系统已安装。默认微软雅黑；正式场合可用宋体 / 黑体，自定义可填「思源黑体」等。"));
+
+        _zodiacThemeCheck = new CheckBox
+        {
+            Content = "按寿星星座使用「幸运色」作为全屏背景主题",
+            IsChecked = _settings.ZodiacThemeEnabled,
+            Margin = new Thickness(0, 8, 0, 4),
+        };
+        panel.Children.Add(_zodiacThemeCheck);
+        panel.Children.Add(Hint(
+            "每天按寿星星座从免费运势接口取一次幸运色（同一天同一星座只请求一次，结果本地缓存），" +
+            "以径向渐变铺满大屏：中心是幸运色光晕、四周渐变为深色。颜色过暗会自动调亮，过亮会降低透明度。" +
+            "接口不可用时静默使用该星座的默认配色。"));
+        panel.Children.Add(Hint("关闭后回到默认金色主题；只影响「全屏炸屏」模式。"));
 
         panel.Children.Add(Divider());
 
@@ -1583,6 +1597,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
                 _effectFontBox.Text = _settings.EffectFontFamily;
                 _effectFontBox.IsVisible = _effectFontCombo?.SelectedIndex == EffectFontCustomIndex;
             }
+            if (_zodiacThemeCheck is not null) _zodiacThemeCheck.IsChecked = _settings.ZodiacThemeEnabled;
             if (_rainDurationSlider is not null) _rainDurationSlider.Value = _settings.CakeRainDurationSeconds;
             if (_durationLabel is not null) _durationLabel.Text = $"{_settings.CakeRainDurationSeconds} 秒";
             if (_cakeFpsCombo is not null) _cakeFpsCombo.SelectedIndex = FpsToIndex(_settings.CakeRainFps);
@@ -1664,6 +1679,8 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
                 ? (_effectFontBox?.Text ?? _settings.EffectFontFamily)
                 : IndexToFont(_effectFontCombo.SelectedIndex);
         }
+
+        if (_zodiacThemeCheck is not null) _settings.ZodiacThemeEnabled = _zodiacThemeCheck.IsChecked ?? _settings.ZodiacThemeEnabled;
 
         // 旧字段与新模式保持一致，便于回滚到旧版本时行为不突变。
         _settings.CakeRainEnabled = _settings.EffectMode != EffectMode.None;
