@@ -93,7 +93,7 @@
 └── logs/              # 插件日志
 ```
 
-确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.2.0.0)`；
+确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.2.1.0)`；
 插件日志在 `data/Config/Plugins/mutton.birthdayplus/logs/birthdayplus-yyyyMMdd.log`。
 
 ### 添加组件
@@ -210,6 +210,10 @@
 - 带 query / fragment 的地址会把 `/chat/completions` 插在它们前面。
 - 模型名称发送前统一 `Trim()`；不含 `/` 时转小写（`GLM-4-Flash ` → `glm-4-flash`），
   含 `/` 的路由型 ID（如 SiliconFlow 的 `Qwen/Qwen2.5-7B-Instruct`、OpenRouter 的 `vendor/model`）保持原样只去空格。
+- `temperature` 固定 `0.9`，同时落在 OpenAI 的 [0,2] 与智谱 GLM 的 [0,1] 合法区间；
+  请求体只发送 `model` / `messages` / `temperature` / `max_tokens` / `stream` 五个标准字段。
+- 失败时会把服务端 `error.message` 和请求 endpoint 写进日志，例如
+  `请求参数被拒绝（HTTP 400）：temperature参数非法：限制数值范围[0,1]`，便于一眼定位。
 - 保存设置时也会归一化 Base URL 与模型名，重新打开设置页看到的就是实际发送值。
 
 ### 从其他插件一键导入
@@ -288,7 +292,7 @@ bin/Release/net8.0/BirthdayPlus.dll
 
 ```bash
 cd bin/Release/net8.0
-zip -9 ../../../dist/BirthdayPlus-1.2.0.cipx \
+zip -9 ../../../dist/BirthdayPlus-1.2.1.cipx \
   BirthdayPlus.dll BirthdayPlus.pdb BirthdayPlus.deps.json \
   BirthdayPlus.runtimeconfig.json manifest.yml icon.png README.md birthday.sample.json
 ```
@@ -331,6 +335,13 @@ BirthdayPlus/
 3. 不要在学生数据、截图或日志中暴露真实姓名与生日。
 
 ## 更新日志
+
+### v1.2.1
+
+- 修复接智谱 GLM 必定 HTTP 400 的问题：`temperature` 从 1.15 改为 0.9，落在智谱 [0,1] 与 OpenAI [0,2] 的交集内。
+- 请求体回归最标准的 OpenAI Chat Completions 格式：只发送 `model` / `messages` / `temperature` / `max_tokens` / `stream`。
+- 错误信息增强：失败时附带服务端 `error.message`（如「temperature参数非法：限制数值范围[0,1]」）与请求 endpoint。
+- 推理模型兼容：正文为空但只返回 `reasoning_content` 时，提示换用非推理模型或提高 `max_tokens`。
 
 ### v1.2.0
 

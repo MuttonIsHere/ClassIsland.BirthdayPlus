@@ -21,6 +21,15 @@ public sealed class AiBlessingService
 {
     private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
 
+    /// <summary>
+    /// 0.9 同时落在 OpenAI 的 [0,2] 与智谱 GLM 的 [0,1] 合法区间内。
+    /// 旧代码写死 1.15，OpenAI / DeepSeek 能接受，但智谱会直接拒绝：
+    /// HTTP 400 / code 1210「temperature参数非法：限制数值范围[0,1]」。
+    /// </summary>
+    private const double Temperature = 0.9;
+
+    private const int MaxTokens = 120;
+
     private const string SystemPrompt = """
         你是班级大屏的生日彩蛋文案生成器。根据学生姓名和性格标签，写一句 30 个汉字以内的中文生日祝福。
         风格：游戏「属性面板」+ 轻毒鸡汤，具体、有梗、不低俗、不冒犯。
@@ -99,16 +108,19 @@ public sealed class AiBlessingService
                 return new BlessingResult(fallback, false, "Base URL 为空");
             }
 
-            var payload = new Dictionary<string, object?>
+            // 最原始的 OpenAI Chat Completions 结构：字段名与官方文档逐字对应，
+            // 只保留 model / messages / temperature / max_tokens / stream 五个通用字段。
+            var payload = new
             {
-                ["model"] = AiProviderPresets.NormalizeModelName(_settings.AiModel),
-                ["temperature"] = 1.15,
-                ["max_tokens"] = 120,
-                ["messages"] = new object[]
+                model = AiProviderPresets.NormalizeModelName(_settings.AiModel),
+                messages = new object[]
                 {
                     new { role = "system", content = SystemPrompt },
                     new { role = "user", content = BuildUserPrompt(student) },
                 },
+                temperature = Temperature,
+                max_tokens = MaxTokens,
+                stream = false,
             };
 
             using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
@@ -125,14 +137,18 @@ public sealed class AiBlessingService
 
             if (!response.IsSuccessStatusCode)
             {
+                var errorBody = await TryReadBodyAsync(response, timeout.Token);
+                var detail = ExtractErrorMessage(errorBody);
+                var suffix = string.IsNullOrWhiteSpace(detail) ? "" : "：" + detail;
                 var reason = (int)response.StatusCode switch
                 {
-                    401 or 403 => "鉴权失败（HTTP " + (int)response.StatusCode + "）",
+                    400 => "请求参数被拒绝（HTTP 400）" + suffix,
+                    401 or 403 => "鉴权失败（HTTP " + (int)response.StatusCode + "）" + suffix,
                     404 => "接口地址不存在（HTTP 404）",
                     429 => "请求被限流（HTTP 429）",
-                    _ => "HTTP " + (int)response.StatusCode,
+                    _ => "HTTP " + (int)response.StatusCode + suffix,
                 };
-                PluginLog.Warn("AI 祝福失败：" + reason + "，回退本地文案");
+                PluginLog.Warn("AI 祝福失败：" + reason + "｜POST " + endpoint);
                 return new BlessingResult(fallback, false, reason);
             }
 
@@ -140,8 +156,11 @@ public sealed class AiBlessingService
             var content = ExtractContent(body);
             if (string.IsNullOrWhiteSpace(content))
             {
-                PluginLog.Warn("AI 祝福失败：返回内容为空，回退本地文案");
-                return new BlessingResult(fallback, false, "返回内容为空");
+                var reason = HasReasoningContent(body)
+                    ? "模型只返回了思考内容（可能是推理模型且 max_tokens 不足）"
+                    : "返回内容为空";
+                PluginLog.Warn("AI 祝福失败：" + reason + "，回退本地文案");
+                return new BlessingResult(fallback, false, reason);
             }
 
             var text = Sanitize(content, student.Name);
@@ -161,10 +180,16 @@ public sealed class AiBlessingService
             PluginLog.Warn("AI 祝福失败：请求超时，回退本地文案");
             return new BlessingResult(fallback, false, "请求超时");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex)
         {
-            PluginLog.Warn("AI 祝福失败：网络错误，回退本地文案");
-            return new BlessingResult(fallback, false, "网络错误");
+            var hint = (ex.InnerException?.Message ?? ex.Message).Replace('\r', ' ').Replace('\n', ' ').Trim();
+            if (hint.Length > 160)
+            {
+                hint = hint[..160] + "…";
+            }
+
+            PluginLog.Warn("AI 祝福失败：网络错误（" + hint + "），回退本地文案");
+            return new BlessingResult(fallback, false, "网络错误：" + hint);
         }
         catch (Exception ex)
         {
@@ -218,6 +243,103 @@ public sealed class AiBlessingService
         }
 
         return Truncate(text, 30);
+    }
+
+    private static async Task<string> TryReadBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            return body.Length > 4000 ? body[..4000] : body;
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    /// <summary>从 OpenAI / 智谱的错误响应里提取可读原因（error.message），不含 Key。</summary>
+    private static string ExtractErrorMessage(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return "";
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            var root = document.RootElement;
+
+            if (root.TryGetProperty("error", out var error))
+            {
+                if (error.ValueKind == JsonValueKind.Object
+                    && error.TryGetProperty("message", out var message)
+                    && message.ValueKind == JsonValueKind.String)
+                {
+                    return ShortenDetail(message.GetString());
+                }
+
+                if (error.ValueKind == JsonValueKind.String)
+                {
+                    return ShortenDetail(error.GetString());
+                }
+            }
+
+            if (root.TryGetProperty("message", out var rootMessage)
+                && rootMessage.ValueKind == JsonValueKind.String)
+            {
+                return ShortenDetail(rootMessage.GetString());
+            }
+
+            if (root.TryGetProperty("msg", out var msg) && msg.ValueKind == JsonValueKind.String)
+            {
+                return ShortenDetail(msg.GetString());
+            }
+        }
+        catch
+        {
+            return ShortenDetail(body);
+        }
+
+        return "";
+    }
+
+    private static string ShortenDetail(string? text)
+    {
+        var value = (text ?? string.Empty).Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return value.Length <= 120 ? value : value[..120] + "…";
+    }
+
+    /// <summary>兼容推理模型：正文为空但存在 reasoning_content 时给出更准确的提示。</summary>
+    private static bool HasReasoningContent(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (!document.RootElement.TryGetProperty("choices", out var choices)
+                || choices.ValueKind != JsonValueKind.Array)
+            {
+                return false;
+            }
+
+            foreach (var choice in choices.EnumerateArray())
+            {
+                if (choice.TryGetProperty("message", out var message)
+                    && message.TryGetProperty("reasoning_content", out var reasoning)
+                    && reasoning.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(reasoning.GetString()))
+                {
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+            // ignored
+        }
+
+        return false;
     }
 
     private static string ExtractContent(string body)

@@ -13,9 +13,9 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>BirthdayPlus</AssemblyName>
     <RootNamespace>BirthdayPlus</RootNamespace>
-    <Version>1.2.0.0</Version>
-    <AssemblyVersion>1.2.0.0</AssemblyVersion>
-    <FileVersion>1.2.0.0</FileVersion>
+    <Version>1.2.1.0</Version>
+    <AssemblyVersion>1.2.1.0</AssemblyVersion>
+    <FileVersion>1.2.1.0</FileVersion>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <CreateCipx>false</CreateCipx>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
