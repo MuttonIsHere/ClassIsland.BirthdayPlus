@@ -46,6 +46,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
 
     private ListBox? _rosterList;
     private TextBlock? _rosterEmptyHint;
+    private DispatcherTimer? _rosterSummaryTimer;
     private TextBlock? _rosterCountText;
     private TextBlock? _rosterSaveStatusText;
     private TextBlock? _importStatusText;
@@ -53,6 +54,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     private CheckBox? _importMergeCheck;
     private bool _buildingRoster;
     private bool _rosterDirty;
+    private int _rosterAddCount;
     private string? _rosterLoadError;
 
     private CheckBox? _enabledCheck;
@@ -135,6 +137,14 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     {
         try
         {
+            // 完整统计（含农历换算）合并到 300ms 后执行，连续新增不重复扫全表。
+            _rosterSummaryTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+            _rosterSummaryTimer.Tick += (_, _) =>
+            {
+                _rosterSummaryTimer?.Stop();
+                UpdateRosterSummary();
+            };
+
             LoadRosterFromDisk();
 
             Content = BuildPage();
@@ -157,6 +167,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             {
                 try
                 {
+                    _rosterSummaryTimer?.Stop();
                     if (_rosterDirty)
                     {
                         SaveRosterSilently();
@@ -777,6 +788,9 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
                 (student, _) => BuildRosterRow(student),
                 supportsRecycling: true),
             ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
+            // 固定高度而不是只给 MaxHeight：即使外层是 StackPanel / ScrollViewer，
+            // 测量阶段也能拿到有限高度，VirtualizingStackPanel 不会退化成「全部实现」。
+            Height = 360,
             MaxHeight = 360,
             SelectionMode = SelectionMode.Single,
             Padding = new Thickness(0),
@@ -802,6 +816,12 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         _rosterList.AddHandler(Button.ClickEvent, OnRosterDeleteClick, RoutingStrategies.Bubble);
 
         panel.Children.Add(_rosterList);
+
+        // 列表真正进入视觉树后再记一条：真实宿主里可直接看到初始容器数，
+        // 例如「数据 100 条｜已实现容器 11 个」说明虚拟化生效。
+        _rosterList.Loaded += (_, _) => Dispatcher.UIThread.Post(
+            () => LogRosterDiagnostics("名单列表加载完成", TimeSpan.Zero),
+            DispatcherPriority.Background);
 
         return new Border
         {
@@ -945,6 +965,40 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         catch
         {
             // ignored
+        }
+    }
+
+    /// <summary>
+    /// 新增 / 连续编辑时只做 O(1) 提示，完整统计（含农历换算）合并到 300ms 后，
+    /// 避免每点一次「新增」就扫一遍全表。
+    /// </summary>
+    private void ScheduleRosterSummaryRefresh()
+    {
+        if (_rosterCountText is not null)
+        {
+            _rosterCountText.Text = $"共 {_roster.Count} 人 · 统计中…";
+        }
+
+        _rosterSummaryTimer?.Stop();
+        _rosterSummaryTimer?.Start();
+    }
+
+    /// <summary>把实际渲染的容器数写进 ClassIsland 日志，便于在真实宿主里核对虚拟化。</summary>
+    private void LogRosterDiagnostics(string action, TimeSpan elapsed)
+    {
+        try
+        {
+            var list = _rosterList;
+            var realized = list?.GetRealizedContainers().Count() ?? -1;
+            PluginLog.Info(
+                $"[名单诊断] {action} 用时 {elapsed.TotalMilliseconds:0.0} ms｜" +
+                $"数据 {_roster.Count} 条｜已实现容器 {realized} 个｜" +
+                $"ListBox {list?.Bounds.Width:0}x{list?.Bounds.Height:0}（Height={list?.Height}）｜" +
+                $"脏标记 {_rosterDirty}");
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Warn("名单诊断日志写入失败：" + ex.GetType().Name);
         }
     }
 
@@ -1209,15 +1263,27 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     {
         try
         {
-            var student = new BirthdayStudent();
+            var stopwatch = Stopwatch.StartNew();
 
             // 只往 ObservableCollection 里加一个空对象，ListBox 自己刷新；
             // 不再重建整张表，连续点 100 次也只会多 100 个数据对象。
+            var student = new BirthdayStudent();
             _roster.Add(student);
             _rosterDirty = true;
-            UpdateRosterSummary();
+            ScheduleRosterSummaryRefresh();
+            stopwatch.Stop();
+
+            // 诊断日志节流：只在第 1/2/3/5/10/20 次与每 50 次输出。
+            // 每次点击都写日志会让磁盘 IO 反过来拖慢点击，适得其反。
+            _rosterAddCount++;
+            if (_rosterAddCount <= 3 || _rosterAddCount is 5 or 10 or 20 || _rosterAddCount % 50 == 0)
+            {
+                LogRosterDiagnostics($"新增同学（第 {_rosterAddCount} 次）", stopwatch.Elapsed);
+            }
+
             SetImportStatus("已新增一行，请填写姓名与生日。", true);
-            Dispatcher.UIThread.Post(() => _rosterList?.ScrollIntoView(student));
+            // 故意不调用 ScrollIntoView：BringIntoView 会冒泡到设置页外层 ScrollViewer，
+            // 每点一次都触发整页重排，连点十几下就卡死。新行在列表末尾，用户自己滚即可。
         }
         catch (Exception ex)
         {

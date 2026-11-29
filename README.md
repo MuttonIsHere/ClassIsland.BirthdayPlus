@@ -374,18 +374,19 @@ BirthdayPlus/
 
 ### v1.3.1
 
-- **名单表格虚拟化**：设置页由 `ScrollViewer + StackPanel` 手动 `Add` 控件，改为
-  `ListBox + VirtualizingStackPanel + FuncDataTemplate(supportsRecycling)`。
-  100 位同学只创建约 11 套行控件，连续点「新增同学」不再卡死。
-- **数据驱动**：底层改为 `ObservableCollection<BirthdayStudent>`，新增/删除只改集合，
-  Avalonia 自动刷新列表；不再整表 `Clear + 重建`。
-- **属性通知**：`BirthdayStudent` 实现 `INotifyPropertyChanged`；姓名/生日/标签用双向绑定
-  （`UpdateSourceTrigger=PropertyChanged`），外部修改也会即时刷新输入框。
-- **事件零泄漏**：`TextChanged` / `LostFocus` / `Button.Click` 统一挂在 ListBox 上，
-  行模板不订阅任何 lambda；容器被虚拟化回收时不会留下事件引用。
-- **按需落盘**：输入过程只标记脏，不再每 700ms 全量保存；失焦、删除行、点「保存并应用」、
-  离开设置页时才写入 `birthday.json`，连续新增 100 行不会产生一次 IO。
-- **保留交互**：非法生日失焦自动回滚并提示；空姓名回滚；删除后立即保存；农历输入照常支持。
+- **卡死根因（真实宿主复现）**：每次点「新增同学」都调用 `ListBox.ScrollIntoView`，
+  `BringIntoView` 冒泡到设置页外层 `ScrollViewer`，触发整页重新测量/排布。
+  在复刻 `ScrollViewer → StackPanel → Expander → StackPanel → Border → ListBox` 的测试里，
+  200 次新增耗时 **19,171 ms**；去掉 `ScrollIntoView` 后降到 **667 ms**（约 110ms/次 → 3.3ms/次）。
+- **去掉新增后的自动滚动**：新行追加在列表末尾，由用户自己滚动；不再让列表滚动绑架整页。
+- **固定列表高度**：`ListBox.Height = 360`（不再只给 `MaxHeight`），测量阶段必定拿到有限高度，
+  `VirtualizingStackPanel` 不会退化为全量实现。
+- **统计防抖**：新增/连续编辑只做 O(1) 提示，完整统计（含农历换算）合并到 300ms 后执行。
+- **诊断日志**：新增时按第 1/2/3/5/10/20 次（之后每 50 次）输出
+  `[名单诊断] 数据 N 条｜已实现容器 M 个｜ListBox 宽x高`；日志是同步文件写入，故做了节流。
+- **虚拟化改造（保留）**：`ListBox + VirtualizingStackPanel + 可回收模板`、`ObservableCollection`、
+  `INotifyPropertyChanged`、列表级统一事件、失焦 / 删除 / 保存按钮按需落盘。
+  100 位同学只创建约 11 套行控件。
 
 ### v1.3.0
 
