@@ -33,7 +33,8 @@ public sealed class BirthdayState
         IReadOnlyList<BirthdayStudent> students,
         IReadOnlyList<BirthdayWish> wishes,
         bool isPreview,
-        DateTime updatedAt)
+        DateTime updatedAt,
+        bool isMakeUp = false)
     {
         lock (_sync)
         {
@@ -43,6 +44,7 @@ public sealed class BirthdayState
                 Students = students.ToArray(),
                 Wishes = wishes.ToArray(),
                 IsPreview = isPreview,
+                IsMakeUp = isMakeUp,
                 UpdatedAt = updatedAt,
             };
         }
@@ -107,6 +109,7 @@ public sealed class BirthdayCacheStore
                 Date = snapshot.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 Students = snapshot.Students.ToList(),
                 Wishes = snapshot.Wishes.ToList(),
+                IsMakeUp = snapshot.IsMakeUp,
                 UpdatedAt = snapshot.UpdatedAt,
             };
 

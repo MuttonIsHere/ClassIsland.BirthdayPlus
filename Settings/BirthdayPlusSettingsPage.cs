@@ -49,6 +49,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     private TimePicker? _timePicker;
     private TextBox? _timeFallbackBox;
     private CheckBox? _catchUpCheck;
+    private CheckBox? _makeUpCheck;
     private CheckBox? _hideEmptyCheck;
     private TextBox? _dataFileBox;
     private TextBlock? _dataStatusText;
@@ -331,6 +332,17 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         };
         panel.Children.Add(_catchUpCheck);
 
+        _makeUpCheck = new CheckBox
+        {
+            Content = "补发周末 / 假期错过的生日",
+            IsChecked = _settings.MakeUpMissedOnStartup,
+            Margin = new Thickness(0, 0, 0, 4),
+        };
+        panel.Children.Add(_makeUpCheck);
+        panel.Children.Add(Hint(
+            $"大屏周末和假期通常不开机。开启后，周一或假期结束第一次启动会回看上次运行之后最多 {_settings.MakeUpMaxDays} 天的寿星，" +
+            "补放一次特效，文案为「周末错过的祝福：…」。首次安装没有历史记录时不补发。"));
+
         _hideEmptyCheck = new CheckBox
         {
             Content = "今日无寿星时隐藏组件（默认显示极简的「今日无生日」，方便点击预览）",
@@ -384,6 +396,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         panel.Children.Add(FieldLabel("导入与可视化编辑"));
         panel.Children.Add(Hint(
             "支持 TXT / CSV / 剪贴板。分隔符可用逗号、空格、制表符、分号；每行格式：姓名 生日 标签1 标签2。" +
+            "农历生日写「张三 农历 2008-12-08」或「李四：农历12-08」。" +
             "格式不对的行会提示「第 X 行格式错误」并自动跳过。导入或编辑后统一写回 birthday.json。"));
 
         _importMergeCheck = new CheckBox
@@ -792,11 +805,12 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         Grid.SetColumn(nameBox, 0);
         grid.Children.Add(nameBox);
 
-        var lastValidBirthday = student.BirthDate?.ToString("yyyy-MM-dd") ?? student.Birthday;
+        var baseBirthday = student.BirthDate?.ToString("yyyy-MM-dd") ?? student.Birthday;
+        var lastValidBirthday = student.IsLunar ? "农历 " + baseBirthday : baseBirthday;
         var birthdayBox = new TextBox
         {
             Text = lastValidBirthday,
-            Watermark = "1999-11-27 或 11-27",
+            Watermark = "1999-11-27、11-27 或 农历 2008-12-08",
             Margin = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -876,10 +890,10 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     {
         try
         {
-            var today = DateTime.Today.ToString("MM-dd");
+            var today = DateOnly.FromDateTime(DateTime.Today);
             var valid = _roster.Count(IsValidStudent);
             var incomplete = _roster.Count - valid;
-            var todayCount = _roster.Count(s => IsValidStudent(s) && s.Birthday == today);
+            var todayCount = _roster.Count(s => IsValidStudent(s) && BirthdayMatcher.IsBirthdayOn(s, today));
 
             if (_rosterCountText is not null)
             {
@@ -1006,8 +1020,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         try
         {
             var today = DateOnly.FromDateTime(DateTime.Now);
-            var monthDay = today.ToString("MM-dd");
-            var todays = valid.Where(s => s.Birthday == monthDay).ToList();
+            var todays = valid.Where(s => BirthdayMatcher.IsBirthdayOn(s, today)).ToList();
             var previous = _state.Snapshot();
 
             var wishes = todays.Select(student =>
@@ -1113,10 +1126,11 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             return lastValid;
         }
 
-        if (BirthdayRepository.TryParseBirthDate(text, out var monthDay, out var birthDate))
+        if (BirthdayRepository.TryParseBirthdayField(text, out var monthDay, out var birthDate, out var isLunar))
         {
             student.Birthday = monthDay;
             student.BirthDate = birthDate;
+            student.IsLunar = isLunar;
             box.ClearValue(TextBox.BorderBrushProperty);
             ScheduleRosterSave();
             UpdateRosterSummary();
@@ -1124,7 +1138,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         }
 
         box.BorderBrush = Brushes.IndianRed;
-        SetRosterSaveStatus("生日格式应为 YYYY-MM-DD 或 MM-DD；离开输入框会恢复上一个有效值。", false);
+        SetRosterSaveStatus("生日格式应为 YYYY-MM-DD、MM-DD 或 农历 2008-12-08；离开输入框会恢复上一个有效值。", false);
         return lastValid;
     }
 
@@ -1136,20 +1150,23 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         }
 
         var text = (box.Text ?? string.Empty).Trim();
-        if (text.Length > 0 && BirthdayRepository.TryParseBirthDate(text, out var monthDay, out var birthDate))
+        if (text.Length > 0
+            && BirthdayRepository.TryParseBirthdayField(text, out var monthDay, out var birthDate, out var isLunar))
         {
             student.Birthday = monthDay;
             student.BirthDate = birthDate;
+            student.IsLunar = isLunar;
             return;
         }
 
         if (!string.IsNullOrWhiteSpace(lastValid))
         {
             box.Text = lastValid;
-            if (BirthdayRepository.TryParseBirthDate(lastValid, out var fallbackMonthDay, out var fallbackDate))
+            if (BirthdayRepository.TryParseBirthdayField(lastValid, out var fallbackMonthDay, out var fallbackDate, out var fallbackLunar))
             {
                 student.Birthday = fallbackMonthDay;
                 student.BirthDate = fallbackDate;
+                student.IsLunar = fallbackLunar;
             }
             box.ClearValue(TextBox.BorderBrushProperty);
             SetRosterSaveStatus("已恢复上一个有效生日。", true);
@@ -1338,6 +1355,8 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
                     else
                     {
                         existing.Birthday = imported.Birthday;
+                        existing.BirthDate = imported.BirthDate;
+                        existing.IsLunar = imported.IsLunar;
                         existing.Tags = imported.Tags;
                     }
                 }
@@ -1382,7 +1401,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
                 continue;
             }
 
-            if (seen.Add(student.Name + "|" + student.Birthday))
+            if (seen.Add(student.Name + "|" + student.Birthday + "|" + student.IsLunar))
             {
                 unique.Add(student);
             }
@@ -1560,6 +1579,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         {
             if (_enabledCheck is not null) _enabledCheck.IsChecked = _settings.Enabled;
             if (_catchUpCheck is not null) _catchUpCheck.IsChecked = _settings.CatchUpOnStartup;
+            if (_makeUpCheck is not null) _makeUpCheck.IsChecked = _settings.MakeUpMissedOnStartup;
             if (_hideEmptyCheck is not null) _hideEmptyCheck.IsChecked = _settings.HideWhenNoBirthday;
             if (_dataFileBox is not null) _dataFileBox.Text = _settings.DataFileName;
 
@@ -1649,6 +1669,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     {
         if (_enabledCheck is not null) _settings.Enabled = _enabledCheck.IsChecked ?? _settings.Enabled;
         if (_catchUpCheck is not null) _settings.CatchUpOnStartup = _catchUpCheck.IsChecked ?? _settings.CatchUpOnStartup;
+        if (_makeUpCheck is not null) _settings.MakeUpMissedOnStartup = _makeUpCheck.IsChecked ?? _settings.MakeUpMissedOnStartup;
         if (_hideEmptyCheck is not null) _settings.HideWhenNoBirthday = _hideEmptyCheck.IsChecked ?? _settings.HideWhenNoBirthday;
 
         if (_timePicker?.SelectedTime is TimeSpan selected)

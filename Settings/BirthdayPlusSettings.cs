@@ -33,6 +33,18 @@ public sealed class BirthdayPlusSettings
     /// <summary>宿主启动时如果已经过了触发时间，是否补查一次（只补一次）。</summary>
     public bool CatchUpOnStartup { get; set; } = true;
 
+    /// <summary>
+    /// 周末 / 假期补发：启动时回溯上次运行之后、今天之前的生日，补放一次特效。
+    /// 学校大屏周末和假期通常不开机，没有它就会整段错过。
+    /// </summary>
+    public bool MakeUpMissedOnStartup { get; set; } = true;
+
+    /// <summary>补发最多回溯的天数，默认 14 天（覆盖国庆、春节长假）。</summary>
+    public int MakeUpMaxDays { get; set; } = 14;
+
+    /// <summary>最后一次执行每日检查的日期（yyyy-MM-dd），用于计算补发区间。</summary>
+    public string LastRunDate { get; set; } = "";
+
     /// <summary>没有寿星时隐藏组件。默认 false：显示极简的「今日无生日」，方便点击预览。</summary>
     public bool HideWhenNoBirthday { get; set; }
 
@@ -146,6 +158,17 @@ public sealed class BirthdayPlusSettings
         CakeRainFps = PerformanceGuard.NormalizeFps(CakeRainFps);
         AiTimeoutSeconds = Math.Clamp(AiTimeoutSeconds, 3, 20);
         AiMaxTokens = AiMaxTokens <= 0 ? 0 : Math.Clamp(AiMaxTokens, 64, 8192);
+        MakeUpMaxDays = Math.Clamp(MakeUpMaxDays, 1, 60);
+
+        // LastRunDate 是补发区间的锚点：格式非法就清空，避免回溯到奇怪的日期。
+        LastRunDate = DateOnly.TryParseExact(
+            (LastRunDate ?? "").Trim(),
+            "yyyy-MM-dd",
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None,
+            out var lastRun)
+            ? lastRun.ToString("yyyy-MM-dd")
+            : "";
 
         AiApiKey = (AiApiKey ?? string.Empty).Trim();
         AiBaseUrl = AiProviderPresets.NormalizeBaseUrl(AiBaseUrl);

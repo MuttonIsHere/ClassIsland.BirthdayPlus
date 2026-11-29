@@ -33,6 +33,11 @@ public static class RosterTextParser
     private static readonly Regex Separator = new(@"[\s,，\t;；|]+", RegexOptions.Compiled);
     private static readonly Regex TagSeparator = new(@"[、,，;；/|｜]+", RegexOptions.Compiled);
 
+    /// <summary>把「农历 2008-12-08」「阴历：12-08」紧贴成「农历2008-12-08」，避免被空格拆成两个字段。</summary>
+    private static readonly Regex LunarSpacing = new(
+        @"(?<p>农历|阴历|農曆|lunar)\s*[:：]?\s*(?=\d)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     /// <summary>解析整段文本（剪贴板 / 小文件）。</summary>
     public static RosterParseResult ParseText(string? text)
     {
@@ -67,6 +72,9 @@ public static class RosterTextParser
             result.SkippedLines++;
             return;
         }
+
+        // 「农历 2008-12-08」→「农历2008-12-08」：空格不能把农历标记和日期拆开。
+        raw = LunarSpacing.Replace(raw, "${p}");
 
         try
         {
@@ -109,11 +117,13 @@ public static class RosterTextParser
             var birthdayIndex = -1;
             var monthDay = "";
             DateOnly? birthDate = null;
+            var isLunar = false;
             for (var i = 0; i < fields.Count; i++)
             {
-                if (BirthdayRepository.TryParseBirthDate(fields[i], out monthDay, out birthDate))
+                if (BirthdayRepository.TryParseBirthdayField(fields[i], out monthDay, out birthDate, out var lunar))
                 {
                     birthdayIndex = i;
+                    isLunar = lunar;
                     break;
                 }
             }
@@ -160,6 +170,7 @@ public static class RosterTextParser
             {
                 Name = name,
                 Birthday = monthDay,
+                IsLunar = isLunar,
                 BirthDate = birthDate,
                 Tags = tags
                     .Distinct(StringComparer.Ordinal)
@@ -185,7 +196,7 @@ public static class RosterTextParser
         var unique = new List<BirthdayStudent>(result.Students.Count);
         foreach (var student in result.Students)
         {
-            if (seen.Add(student.Name + "|" + student.Birthday))
+            if (seen.Add(student.Name + "|" + student.Birthday + "|" + student.IsLunar))
             {
                 unique.Add(student);
             }
@@ -224,11 +235,13 @@ public static class RosterTextParser
         var birthdayIndex = -1;
         var monthDay = "";
         DateOnly? birthDate = null;
+        var isLunar = false;
         for (var i = 0; i < segments.Count; i++)
         {
-            if (BirthdayRepository.TryParseBirthDate(segments[i], out monthDay, out birthDate))
+            if (BirthdayRepository.TryParseBirthdayField(segments[i], out monthDay, out birthDate, out var lunar))
             {
                 birthdayIndex = i;
+                isLunar = lunar;
                 break;
             }
         }
@@ -272,6 +285,7 @@ public static class RosterTextParser
         {
             Name = name,
             Birthday = monthDay,
+            IsLunar = isLunar,
             BirthDate = birthDate,
             Tags = tags.Distinct(StringComparer.Ordinal).Take(12).ToArray(),
         });

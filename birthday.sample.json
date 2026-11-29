@@ -1,5 +1,5 @@
 {
-  "_说明": "示例名单。请把 students 换成你班的真实名单：birthday 用 MM-dd，tags 可写数组，也可用逗号分隔。",
+  "_说明": "示例名单。请把 students 换成你班的真实名单：birthday 用 MM-dd；农历生日加 \"isLunar\": true 或在生日前写「农历」；tags 可写数组，也可用逗号分隔。",
   "students": [
     {
       "name": "示例同学",

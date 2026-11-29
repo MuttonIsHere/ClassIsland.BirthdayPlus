@@ -67,6 +67,7 @@ public sealed class BirthdayRepository
                     {
                         Name = s.Name.Trim(),
                         Birthday = monthDay,
+                        IsLunar = s.IsLunar,
                         BirthDate = s.BirthDate ?? parsedDate,
                         Tags = s.Tags
                             .Select(t => t.Trim())
@@ -76,7 +77,7 @@ public sealed class BirthdayRepository
                             .ToArray(),
                     };
                 })
-                .GroupBy(s => s.Name + "|" + s.Birthday, StringComparer.Ordinal)
+                .GroupBy(s => s.Name + "|" + s.Birthday + "|" + s.IsLunar, StringComparer.Ordinal)
                 .Select(g => g.First())
                 .ToList();
 
@@ -144,6 +145,7 @@ public sealed class BirthdayRepository
                     {
                         Name = s.Name.Trim(),
                         Birthday = monthDay,
+                        IsLunar = s.IsLunar,
                         BirthDate = s.BirthDate,
                         Tags = (s.Tags ?? Array.Empty<string>())
                             .Select(t => (t ?? string.Empty).Trim())
@@ -155,17 +157,18 @@ public sealed class BirthdayRepository
                 })
                 .Where(s => s is not null)
                 .Select(s => s!)
-                .GroupBy(s => s.Name + "|" + s.Birthday, StringComparer.Ordinal)
+                .GroupBy(s => s.Name + "|" + s.Birthday + "|" + s.IsLunar, StringComparer.Ordinal)
                 .Select(g => g.First())
                 .ToList();
 
             var payload = new
             {
-                _说明 = "由 BirthdayPlus 设置页自动生成；birthday 使用 MM-dd，tags 可写数组，也可用逗号分隔。",
+                _说明 = "由 BirthdayPlus 设置页自动生成；birthday 使用 MM-dd；农历生日设 isLunar=true 或在生日前写「农历」。",
                 students = cleaned.Select(s => new
                 {
                     name = s.Name,
                     birthday = s.Birthday,
+                    isLunar = s.IsLunar,
                     birthDate = s.BirthDate?.ToString("yyyy-MM-dd"),
                     tags = s.Tags,
                 }).ToArray(),
@@ -261,7 +264,16 @@ public sealed class BirthdayRepository
             }
 
             var birthdayRaw = ReadString(item, "birthday", "birth", "生日", "出生日期");
-            TryParseBirthDate(birthdayRaw, out _, out var parsedDate);
+            var isLunar = ReadBool(item, "isLunar", "is_lunar", "lunar", "农历");
+            DateOnly? parsedDate = null;
+
+            // 统一规范化成 MM-dd；字段里的「农历」前缀同样识别。
+            if (TryParseBirthdayField(birthdayRaw, out var monthDay, out parsedDate, out var prefixLunar))
+            {
+                isLunar |= prefixLunar;
+                birthdayRaw = monthDay;
+            }
+
             var birthDateRaw = ReadString(item, "birthDate", "birth_date", "出生年月日");
             var birthDate = DateOnly.TryParseExact(birthDateRaw, "yyyy-MM-dd", out var explicitDate)
                 ? explicitDate
@@ -271,12 +283,42 @@ public sealed class BirthdayRepository
             {
                 Name = ReadString(item, "name", "姓名", "名字"),
                 Birthday = birthdayRaw,
+                IsLunar = isLunar,
                 BirthDate = birthDate,
                 Tags = ReadTags(item),
             });
         }
 
         return result;
+    }
+
+    private static bool ReadBool(JsonElement item, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (!TryGetProperty(item, name, out var value))
+            {
+                continue;
+            }
+
+            if (value.ValueKind == JsonValueKind.True)
+            {
+                return true;
+            }
+
+            if (value.ValueKind == JsonValueKind.False)
+            {
+                return false;
+            }
+
+            if (value.ValueKind == JsonValueKind.String
+                && bool.TryParse(value.GetString(), out var parsed))
+            {
+                return parsed;
+            }
+        }
+
+        return false;
     }
 
     private static string ReadString(JsonElement item, params string[] names)
@@ -383,10 +425,15 @@ public sealed class BirthdayRepository
                 continue;
             }
 
+            var birthdayCell = Cell(cells, birthdayIndex);
+            var parsed = TryParseBirthdayField(birthdayCell, out var monthDay, out var birthDate, out var isLunar);
+
             result.Add(new BirthdayStudent
             {
                 Name = name,
-                Birthday = Cell(cells, birthdayIndex),
+                Birthday = parsed ? monthDay : birthdayCell,
+                IsLunar = isLunar,
+                BirthDate = birthDate,
                 Tags = SplitTags(Cell(cells, tagsIndex)),
             });
         }
@@ -472,6 +519,44 @@ public sealed class BirthdayRepository
     }
 
     // ── 生日解析 ────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 解析生日字段，支持「农历 / 阴历 / 農曆 / lunar」前缀。
+    /// 例：<c>农历 2008-12-08</c>、<c>阴历12-08</c>、<c>lunar: 2008/12/08</c>。
+    /// 返回的 monthDay 仍是 MM-dd；IsLunar 由前缀决定。
+    /// </summary>
+    public static bool TryParseBirthdayField(
+        string? raw,
+        out string monthDay,
+        out DateOnly? birthDate,
+        out bool isLunar)
+    {
+        monthDay = "";
+        birthDate = null;
+        isLunar = false;
+
+        var text = (raw ?? string.Empty).Trim();
+        if (text.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (var prefix in LunarPrefixes)
+        {
+            if (!text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            isLunar = true;
+            text = text[prefix.Length..].Trim().TrimStart(':', '：', ' ');
+            break;
+        }
+
+        return TryParseBirthDate(text, out monthDay, out birthDate);
+    }
+
+    private static readonly string[] LunarPrefixes = { "农历", "阴历", "農曆", "lunar" };
 
     /// <summary>
     /// 解析生日，同时给出 MM-dd 与可选的完整出生日期：

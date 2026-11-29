@@ -121,7 +121,7 @@ public sealed class BirthdayScheduler : BackgroundService
 
             var load = _repository.Load();
             var todays = load.Students
-                .Where(s => s.Birthday == today.ToString("MM-dd"))
+                .Where(s => BirthdayMatcher.IsBirthdayOn(s, today))
                 .ToList();
 
             var isDemo = todays.Count == 0;
@@ -196,9 +196,10 @@ public sealed class BirthdayScheduler : BackgroundService
             return;
         }
 
-        _state.Update(date, cache.Students, cache.Wishes, false, cache.UpdatedAt == default ? DateTime.Now : cache.UpdatedAt);
+        _state.Update(date, cache.Students, cache.Wishes, false, cache.UpdatedAt == default ? DateTime.Now : cache.UpdatedAt, cache.IsMakeUp);
         _lastRunDate = date;
-        PluginLog.Info($"已恢复今日生日缓存：{cache.Students.Count} 位寿星");
+        PluginLog.Info($"已恢复今日生日缓存：{cache.Students.Count} 位寿星" +
+                       (cache.IsMakeUp ? "（补发模式）" : ""));
     }
 
     private async Task CatchUpAsync(CancellationToken cancellationToken)
@@ -270,8 +271,26 @@ public sealed class BirthdayScheduler : BackgroundService
 
             var monthDay = today.ToString("MM-dd");
             var todays = load.Students
-                .Where(s => s.Birthday == monthDay)
+                .Where(s => BirthdayMatcher.IsBirthdayOn(s, today))
                 .ToList();
+            var isMakeUp = false;
+
+            // 今天没有寿星时，回看上次运行之后错过的生日（周末 / 假期大屏没开）。
+            if (todays.Count == 0 && _settings.MakeUpMissedOnStartup)
+            {
+                var missed = FindMissedBirthdays(load.Students, today);
+                if (missed.Count > 0)
+                {
+                    todays = missed
+                        .GroupBy(m => m.Student.Name + "|" + m.Student.Birthday, StringComparer.Ordinal)
+                        .Select(g => g.First().Student)
+                        .ToList();
+                    isMakeUp = true;
+                    PluginLog.Info(
+                        $"补发模式：{missed[0].Date:MM-dd} ~ {missed[^1].Date:MM-dd} 共 {missed.Count} 条，" +
+                        $"涉及 {todays.Count} 位同学（上次运行 {_settings.LastRunDate}）");
+                }
+            }
 
             if (todays.Count == 0)
             {
@@ -301,10 +320,11 @@ public sealed class BirthdayScheduler : BackgroundService
                     .ToArray();
             }
 
-            _state.Update(today, todays, wishes, false, DateTime.Now);
+            _state.Update(today, todays, wishes, false, DateTime.Now, isMakeUp);
             _cache.Save(_state.Snapshot());
 
-            if (playEffect)
+            // 补发同样要放特效：这正是「假期回来补一场」的意义。
+            if (playEffect || isMakeUp)
             {
                 await PlayEffectAsync(themeTask);
             }
@@ -325,9 +345,51 @@ public sealed class BirthdayScheduler : BackgroundService
         }
         finally
         {
+            // 记录「最后一次运行日期」，供下次启动计算补发区间。
+            try
+            {
+                var stamp = today.ToString("yyyy-MM-dd");
+                if (!string.Equals(_settings.LastRunDate, stamp, StringComparison.Ordinal))
+                {
+                    _settings.LastRunDate = stamp;
+                    _settings.TrySave(PluginPaths.ConfigFolder);
+                }
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Warn("记录最后运行日期失败（忽略）：" + ex.GetType().Name);
+            }
+
             Volatile.Write(ref _busy, 0);
         }
     }
+
+    /// <summary>
+    /// 找出「上次运行之后、今天之前」错过的生日。最多回溯 MakeUpMaxDays 天。
+    /// 没有历史记录（首次安装）时不补发，避免突然翻出很久以前的生日。
+    /// </summary>
+    private List<(BirthdayStudent Student, DateOnly Date)> FindMissedBirthdays(
+        IReadOnlyList<BirthdayStudent> students,
+        DateOnly today)
+    {
+        var lastRun = ParseLastRunDate();
+        if (!BirthdayMatcher.TryResolveMakeUpRange(lastRun, today, _settings.MakeUpMaxDays, out var from, out var to))
+        {
+            return new List<(BirthdayStudent, DateOnly)>();
+        }
+
+        return BirthdayMatcher.FindInRange(students, from, to);
+    }
+
+    private DateOnly? ParseLastRunDate()
+        => DateOnly.TryParseExact(
+            _settings.LastRunDate ?? "",
+            "yyyy-MM-dd",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.None,
+            out var value)
+            ? value
+            : null;
 
     /// <summary>
     /// 按用户选择的模式播放特效，并在播放前做一次内存守门：
@@ -391,7 +453,8 @@ public sealed class BirthdayScheduler : BackgroundService
             return Task.FromResult<ZodiacTheme?>(null);
         }
 
-        var birthday = students.FirstOrDefault()?.Birthday ?? "";
+        var first = students.FirstOrDefault();
+        var birthday = first is null ? "" : BirthdayMatcher.ZodiacMonthDayOf(first) ?? "";
         return ResolveThemeAsync(birthday, date);
     }
 

@@ -361,7 +361,8 @@ public sealed class FireworksService
     {
         public const int ParticleCount = 220;
 
-        private const double FontSize = 56;
+        /// <summary>字号按文案长度自适应：补发多人时自动缩小，避免撑破屏幕。</summary>
+        private readonly double _fontSize;
 
         /// <summary>8 方向描边偏移：保证任何背景色下文字都清晰。</summary>
         private static readonly (double X, double Y)[] OutlineOffsets =
@@ -397,6 +398,7 @@ public sealed class FireworksService
             };
 
             var text = string.IsNullOrWhiteSpace(celebrationText) ? "生日快乐！" : celebrationText;
+            _fontSize = ResolveFontSize(text);
             _textPanel = new Panel
             {
                 RenderTransformOrigin = RelativePoint.Center,
@@ -406,14 +408,14 @@ public sealed class FireworksService
             // 1) 粗描边：深色文字向 8 个方向偏移，叠在底层
             foreach (var (offsetX, offsetY) in OutlineOffsets)
             {
-                var outlineLayer = CreateText(text, new SolidColorBrush(outline), fontFamily);
+                var outlineLayer = CreateText(text, new SolidColorBrush(outline), fontFamily, _fontSize);
                 outlineLayer.RenderTransform = new TranslateTransform(offsetX, offsetY);
                 _textPanel.Children.Add(outlineLayer);
                 _textLayers.Add(outlineLayer);
             }
 
             // 2) 发光层：主题色 DropShadow，给整行字套一层光晕
-            _glowText = CreateText(text, new SolidColorBrush(accent), fontFamily);
+            _glowText = CreateText(text, new SolidColorBrush(accent), fontFamily, _fontSize);
             _glowText.Effect = new DropShadowEffect
             {
                 Color = glow,
@@ -439,7 +441,8 @@ public sealed class FireworksService
                         new GradientStop(accent, 1.0),
                     },
                 },
-                fontFamily);
+                fontFamily,
+                _fontSize);
             _mainText.Effect = _textBlur;
             _textPanel.Children.Add(_mainText);
             _textLayers.Add(_mainText);
@@ -448,10 +451,18 @@ public sealed class FireworksService
             Children.Add(_textPanel);
         }
 
-        private static TextBlock CreateText(string text, IBrush foreground, FontFamily fontFamily) => new()
+        private static double ResolveFontSize(string text) => text.Length switch
+        {
+            <= 14 => 56,
+            <= 22 => 48,
+            <= 32 => 40,
+            _ => 34,
+        };
+
+        private static TextBlock CreateText(string text, IBrush foreground, FontFamily fontFamily, double fontSize) => new()
         {
             Text = text,
-            FontSize = FontSize,
+            FontSize = fontSize,
             FontWeight = FontWeight.Bold,
             FontFamily = fontFamily,
             Foreground = foreground,
