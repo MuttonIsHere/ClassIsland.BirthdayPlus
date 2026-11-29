@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag, for example v1.3.0"
+        description: "Release tag, for example v1.3.1"
         required: true
-        default: "v1.3.0"
+        default: "v1.3.1"
 
 permissions:
   contents: write
@@ -75,13 +75,12 @@ jobs:
           body: |
             ClassIsland 班级生日惊喜组件 **BirthdayPlus ${{ env.CIPX_VERSION }}**。
 
-            - **农历生日**：名单支持 `"isLunar": true`，或直接写「农历 2008-12-08」「阴历12-08」；UI 显示「农历生日快乐」
-            - **离线农历换算**：基于 .NET 内置 `ChineseLunisolarCalendar`（1901–2100），不联网、无第三方依赖；闰月自动跳过，腊月三十遇小月按廿九
-            - **农历匹配与年龄**：每天把农历生日换算成今年公历判断；年龄按农历年计算，生日未到自动减 1
-            - **周末 / 假期补发**：记录最后运行日期，周一或假期结束启动时回看错过的寿星，补放一次特效
-            - **补发文案**：「周末错过的祝福：祝张三、李四同学生日快乐！」（多人时长文案字号自动缩小）
-            - **设置项**：「补发周末 / 假期错过的生日」开关，默认开启；首次安装无记录不补发
-            - 星座幸运色主题、全屏炸屏、三种特效模式、内存三级降级、字体自定义等 v1.2.x 能力全部保留
+            - **名单表格虚拟化**：`ListBox + VirtualizingStackPanel + 可回收模板`，100 位同学只创建约 11 套行控件，连续点「新增同学」不再卡死
+            - **数据驱动**：底层改为 `ObservableCollection`，新增/删除只改集合，由 Avalonia 自动刷新，不再整表重建
+            - **属性通知 + 双向绑定**：`BirthdayStudent` 实现 `INotifyPropertyChanged`，姓名/生日/标签即时同步
+            - **事件零泄漏**：TextChanged / LostFocus / Click 统一挂在列表上，行模板不订阅 lambda
+            - **按需落盘**：输入只标记脏，失焦 / 删除 / 保存按钮 / 离开页面才写 `birthday.json`；连续新增 100 行零 IO
+            - 农历生日、周末/假期补发、星座幸运色、全屏炸屏、内存降级等 v1.3.0 能力全部保留
             - 基于 ClassIsland 2.1.0.1 / `ClassIsland.PluginSdk` 2.1.0.1 / .NET 8
 
             **安装**：下载 `BirthdayPlus-${{ env.CIPX_VERSION }}.cipx`，在 ClassIsland → 设置 → 插件 → 从本地安装。

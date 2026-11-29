@@ -106,7 +106,7 @@
 └── logs/              # 插件日志
 ```
 
-确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.3.0.0)`；
+确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.3.1.0)`；
 插件日志在 `data/Config/Plugins/mutton.birthdayplus/logs/birthdayplus-yyyyMMdd.log`。
 
 ### 添加组件
@@ -328,7 +328,7 @@ bin/Release/net8.0/BirthdayPlus.dll
 
 ```bash
 cd bin/Release/net8.0
-zip -9 ../../../dist/BirthdayPlus-1.3.0.cipx \
+zip -9 ../../../dist/BirthdayPlus-1.3.1.cipx \
   BirthdayPlus.dll BirthdayPlus.pdb BirthdayPlus.deps.json \
   BirthdayPlus.runtimeconfig.json manifest.yml icon.png README.md birthday.sample.json
 ```
@@ -371,6 +371,21 @@ BirthdayPlus/
 3. 不要在学生数据、截图或日志中暴露真实姓名与生日。
 
 ## 更新日志
+
+### v1.3.1
+
+- **名单表格虚拟化**：设置页由 `ScrollViewer + StackPanel` 手动 `Add` 控件，改为
+  `ListBox + VirtualizingStackPanel + FuncDataTemplate(supportsRecycling)`。
+  100 位同学只创建约 11 套行控件，连续点「新增同学」不再卡死。
+- **数据驱动**：底层改为 `ObservableCollection<BirthdayStudent>`，新增/删除只改集合，
+  Avalonia 自动刷新列表；不再整表 `Clear + 重建`。
+- **属性通知**：`BirthdayStudent` 实现 `INotifyPropertyChanged`；姓名/生日/标签用双向绑定
+  （`UpdateSourceTrigger=PropertyChanged`），外部修改也会即时刷新输入框。
+- **事件零泄漏**：`TextChanged` / `LostFocus` / `Button.Click` 统一挂在 ListBox 上，
+  行模板不订阅任何 lambda；容器被虚拟化回收时不会留下事件引用。
+- **按需落盘**：输入过程只标记脏，不再每 700ms 全量保存；失焦、删除行、点「保存并应用」、
+  离开设置页时才写入 `birthday.json`，连续新增 100 行不会产生一次 IO。
+- **保留交互**：非法生日失焦自动回滚并提示；空姓名回滚；删除后立即保存；农历输入照常支持。
 
 ### v1.3.0
 

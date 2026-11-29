@@ -1,12 +1,18 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Data;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using BirthdayPlus.Models;
 using BirthdayPlus.Services;
@@ -32,15 +38,19 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     private readonly BirthdayCacheStore? _cache;
     private readonly string _configFolder;
 
-    private readonly List<BirthdayStudent> _roster = new();
-    private DispatcherTimer? _rosterSaveTimer;
-    private StackPanel? _rosterRowsPanel;
+    /// <summary>
+    /// 名单数据源。用 ObservableCollection + ListBox 虚拟化：新增/删除只改集合，
+    /// 不再为每一行创建真实控件、也不整表重建。
+    /// </summary>
+    private readonly ObservableCollection<BirthdayStudent> _roster = new();
+
+    private ListBox? _rosterList;
+    private TextBlock? _rosterEmptyHint;
     private TextBlock? _rosterCountText;
     private TextBlock? _rosterSaveStatusText;
     private TextBlock? _importStatusText;
     private TextBlock? _importErrorText;
     private CheckBox? _importMergeCheck;
-    private TextBox? _lastRosterNameBox;
     private bool _buildingRoster;
     private bool _rosterDirty;
     private string? _rosterLoadError;
@@ -125,8 +135,6 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     {
         try
         {
-            _rosterSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
-            _rosterSaveTimer.Tick += OnRosterSaveTimerTick;
             LoadRosterFromDisk();
 
             Content = BuildPage();
@@ -149,7 +157,6 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             {
                 try
                 {
-                    _rosterSaveTimer?.Stop();
                     if (_rosterDirty)
                     {
                         SaveRosterSilently();
@@ -747,19 +754,54 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             Margin = new Thickness(0, 0, 0, 2),
         };
         header.Children.Add(HeaderCell("姓名", 0));
-        header.Children.Add(HeaderCell("生日 (YYYY-MM-DD 或 MM-DD)", 1));
+        header.Children.Add(HeaderCell("生日 (YYYY-MM-DD / MM-DD / 农历 2008-12-08)", 1));
         header.Children.Add(HeaderCell("标签", 2));
         header.Children.Add(HeaderCell("操作", 3));
         panel.Children.Add(header);
 
-        _rosterRowsPanel = new StackPanel { Spacing = 4 };
-        panel.Children.Add(new ScrollViewer
+        _rosterEmptyHint = new TextBlock
         {
-            Content = _rosterRowsPanel,
+            Text = "还没有同学。点「新增同学」或从 TXT / CSV / 剪贴板导入。",
+            FontSize = 12,
+            Foreground = Brushes.Gray,
+            Margin = new Thickness(2, 6, 2, 6),
+            IsVisible = _roster.Count == 0,
+        };
+        panel.Children.Add(_rosterEmptyHint);
+
+        _rosterList = new ListBox
+        {
+            ItemsSource = _roster,
+            // supportsRecycling：容器复用，100 人也只创建屏幕上那十几套控件。
+            ItemTemplate = new FuncDataTemplate<BirthdayStudent>(
+                (student, _) => BuildRosterRow(student),
+                supportsRecycling: true),
+            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
             MaxHeight = 360,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            SelectionMode = SelectionMode.Single,
+            Padding = new Thickness(0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+        };
+
+        // ListBoxItem 默认带内边距与最小高度，会让行高不一致、虚拟化估算失准；这里全部归零。
+        _rosterList.Styles.Add(new Style(x => x.OfType<ListBoxItem>())
+        {
+            Setters =
+            {
+                new Setter(ListBoxItem.PaddingProperty, new Thickness(0)),
+                new Setter(ListBoxItem.MarginProperty, new Thickness(0)),
+                new Setter(Layoutable.MinHeightProperty, 0d),
+                new Setter(ListBoxItem.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch),
+            },
         });
+
+        // 事件统一挂在列表上（每行不再订阅 lambda）：删除行时容器被回收，不会留下事件引用。
+        _rosterList.AddHandler(TextBox.TextChangedEvent, OnRosterTextChanged, RoutingStrategies.Bubble);
+        _rosterList.AddHandler(InputElement.LostFocusEvent, OnRosterFieldLostFocus, RoutingStrategies.Bubble);
+        _rosterList.AddHandler(Button.ClickEvent, OnRosterDeleteClick, RoutingStrategies.Bubble);
+
+        panel.Children.Add(_rosterList);
 
         return new Border
         {
@@ -785,6 +827,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         return cell;
     }
 
+    /// <summary>行模板：只建控件 + 双向绑定，不订阅任何事件（事件由 ListBox 统一处理）。</summary>
     private Control BuildRosterRow(BirthdayStudent student)
     {
         var grid = new Grid
@@ -795,95 +838,87 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
 
         var nameBox = new TextBox
         {
-            Text = student.Name,
+            Tag = "name",
             Watermark = "姓名",
             Margin = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        nameBox.TextChanged += (_, _) => OnRosterNameChanged(student, nameBox);
-        nameBox.LostFocus += (_, _) => OnRosterNameLostFocus(student, nameBox);
+        nameBox.Bind(
+            TextBox.TextProperty,
+            new Binding(nameof(BirthdayStudent.Name))
+            {
+                Mode = BindingMode.TwoWay,
+                UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged,
+            });
         Grid.SetColumn(nameBox, 0);
         grid.Children.Add(nameBox);
 
-        var baseBirthday = student.BirthDate?.ToString("yyyy-MM-dd") ?? student.Birthday;
-        var lastValidBirthday = student.IsLunar ? "农历 " + baseBirthday : baseBirthday;
         var birthdayBox = new TextBox
         {
-            Text = lastValidBirthday,
+            Tag = "birthday",
             Watermark = "1999-11-27、11-27 或 农历 2008-12-08",
             Margin = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        birthdayBox.TextChanged += (_, _) =>
-            lastValidBirthday = OnRosterBirthdayChanged(student, birthdayBox, lastValidBirthday);
-        birthdayBox.LostFocus += (_, _) => OnRosterBirthdayLostFocus(student, birthdayBox, lastValidBirthday);
+        birthdayBox.Bind(
+            TextBox.TextProperty,
+            new Binding(nameof(BirthdayStudent.BirthdayInput))
+            {
+                Mode = BindingMode.TwoWay,
+                UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged,
+            });
         Grid.SetColumn(birthdayBox, 1);
         grid.Children.Add(birthdayBox);
 
         var tagsBox = new TextBox
         {
-            Text = string.Join("、", student.Tags),
+            Tag = "tags",
             Watermark = "标签，用顿号分隔",
             Margin = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        tagsBox.TextChanged += (_, _) => OnRosterTagsChanged(student, tagsBox);
-        tagsBox.LostFocus += (_, _) => OnRosterTagsLostFocus(student, tagsBox);
+        tagsBox.Bind(
+            TextBox.TextProperty,
+            new Binding(nameof(BirthdayStudent.TagsText))
+            {
+                Mode = BindingMode.TwoWay,
+                UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged,
+            });
         Grid.SetColumn(tagsBox, 2);
         grid.Children.Add(tagsBox);
 
         var deleteButton = MakeButton("删除");
+        deleteButton.Tag = "delete";
         deleteButton.Padding = new Thickness(8, 4, 8, 4);
         deleteButton.HorizontalAlignment = HorizontalAlignment.Stretch;
-        deleteButton.Click += (_, _) => OnDeleteStudent(student);
         Grid.SetColumn(deleteButton, 3);
         grid.Children.Add(deleteButton);
 
-        _lastRosterNameBox = nameBox;
         return grid;
     }
 
-    private void RebuildRosterRows()
-    {
-        if (_rosterRowsPanel is null)
-        {
-            return;
-        }
+    /// <summary>
+    /// 使用 ObservableCollection + ListBox 虚拟化后，增删会自动刷新列表，
+    /// 这里只更新计数与空列表提示（保留方法名以兼容既有调用点）。
+    /// </summary>
+    private void RebuildRosterRows() => UpdateRosterSummary();
 
+    /// <summary>整体替换名单（导入 / 重新读取 / 去重）：只在集合层面操作，绝不重建控件树。</summary>
+    private void ReplaceRoster(IEnumerable<BirthdayStudent> students)
+    {
         _buildingRoster = true;
         try
         {
-            _rosterRowsPanel.Children.Clear();
-            _lastRosterNameBox = null;
-
-            if (_roster.Count == 0)
+            _roster.Clear();
+            foreach (var student in students)
             {
-                _rosterRowsPanel.Children.Add(new TextBlock
-                {
-                    Text = "还没有同学。点「新增同学」或从 TXT / CSV / 剪贴板导入。",
-                    FontSize = 12,
-                    Foreground = Brushes.Gray,
-                    Margin = new Thickness(2, 6, 2, 6),
-                });
+                _roster.Add(student);
             }
-            else
-            {
-                foreach (var student in _roster)
-                {
-                    _rosterRowsPanel.Children.Add(BuildRosterRow(student));
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            PluginLog.Error("构建名单表格失败（已降级）", ex);
         }
         finally
         {
             _buildingRoster = false;
         }
-
-        UpdateRosterSummary();
     }
 
     private void UpdateRosterSummary()
@@ -900,6 +935,11 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
                 _rosterCountText.Text = $"共 {valid} 人" +
                                         (incomplete > 0 ? $" · {incomplete} 行待完善" : "") +
                                         $" · 今日寿星 {todayCount} 人";
+            }
+
+            if (_rosterEmptyHint is not null)
+            {
+                _rosterEmptyHint.IsVisible = _roster.Count == 0;
             }
         }
         catch
@@ -918,8 +958,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         try
         {
             var result = _repository.Load();
-            _roster.Clear();
-            _roster.AddRange(result.Students);
+            ReplaceRoster(result.Students);
             _rosterLoadError = result.Error;
             _rosterDirty = false;
         }
@@ -930,6 +969,10 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         }
     }
 
+    /// <summary>
+    /// 只标记「名单有改动」，不启动任何定时器、不做全量校验。
+    /// 真正落盘发生在：输入框失焦、删除行、点「保存并应用」、离开设置页。
+    /// </summary>
     private void ScheduleRosterSave()
     {
         if (_buildingRoster)
@@ -938,14 +981,6 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         }
 
         _rosterDirty = true;
-        _rosterSaveTimer?.Stop();
-        _rosterSaveTimer?.Start();
-    }
-
-    private void OnRosterSaveTimerTick(object? sender, EventArgs e)
-    {
-        _rosterSaveTimer?.Stop();
-        SaveRosterSilently();
     }
 
     private void SaveRosterSilently()
@@ -1055,162 +1090,134 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         _rosterSaveStatusText.Foreground = success ? Brushes.SeaGreen : Brushes.IndianRed;
     }
 
-    private void OnRosterNameChanged(BirthdayStudent student, TextBox box)
+    // ── 名单行事件（统一挂在 ListBox 上，每行零订阅）─────────────────────
+
+    private void OnRosterTextChanged(object? sender, TextChangedEventArgs e)
     {
-        if (_buildingRoster)
+        if (_buildingRoster || e.Source is not TextBox box)
         {
             return;
         }
 
-        var text = (box.Text ?? string.Empty).Trim();
-        if (text.Length == 0)
+        if (box.DataContext is not BirthdayStudent student || FieldMatchesModel(box, student))
         {
-            box.BorderBrush = Brushes.IndianRed;
-            SetRosterSaveStatus(
-                string.IsNullOrWhiteSpace(student.Name)
-                    ? "姓名不能为空；新增的空行不会写入 JSON。"
-                    : "姓名不能为空；离开输入框会恢复上一个姓名。",
-                false);
             return;
         }
 
-        box.ClearValue(TextBox.BorderBrushProperty);
-        if (!string.Equals(student.Name, text, StringComparison.Ordinal))
-        {
-            student.Name = text;
-            ScheduleRosterSave();
-            UpdateRosterSummary();
-        }
+        // 只标记脏：不落盘、不做全量校验。连续点「新增」不会产生任何 IO。
+        _rosterDirty = true;
     }
 
-    private void OnRosterNameLostFocus(BirthdayStudent student, TextBox box)
+    private void OnRosterFieldLostFocus(object? sender, RoutedEventArgs e)
     {
-        if (_buildingRoster)
+        if (_buildingRoster || e.Source is not TextBox box)
         {
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(box.Text))
+        if (box.DataContext is not BirthdayStudent student)
         {
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(student.Name))
+        var changed = false;
+        switch (box.Tag as string)
         {
-            box.ClearValue(TextBox.BorderBrushProperty);
-            return;
-        }
+            case "name":
+                var name = (box.Text ?? string.Empty).Trim();
+                if (name.Length == 0)
+                {
+                    box.BorderBrush = Brushes.IndianRed;
+                    box.Text = student.Name;
+                    SetRosterSaveStatus("姓名不能为空；已恢复上一个姓名。", false);
+                    return;
+                }
 
-        box.Text = student.Name;
-        box.ClearValue(TextBox.BorderBrushProperty);
-        SetRosterSaveStatus("已恢复上一个姓名。", true);
-        UpdateRosterSummary();
-    }
+                box.ClearValue(TextBox.BorderBrushProperty);
+                if (!string.Equals(student.Name, name, StringComparison.Ordinal))
+                {
+                    student.Name = name;
+                    changed = true;
+                }
+                break;
 
-    private string OnRosterBirthdayChanged(BirthdayStudent student, TextBox box, string lastValid)
-    {
-        if (_buildingRoster)
-        {
-            return lastValid;
-        }
+            case "birthday":
+                if (BirthdayRepository.TryParseBirthdayField(
+                        box.Text, out var monthDay, out var birthDate, out var isLunar))
+                {
+                    changed = student.Birthday != monthDay
+                              || student.BirthDate != birthDate
+                              || student.IsLunar != isLunar;
+                    student.Birthday = monthDay;
+                    student.BirthDate = birthDate;
+                    student.IsLunar = isLunar;
+                    box.Text = student.BirthdayInput;
+                    box.ClearValue(TextBox.BorderBrushProperty);
+                }
+                else
+                {
+                    box.BorderBrush = Brushes.IndianRed;
+                    box.Text = student.BirthdayInput;
+                    SetRosterSaveStatus(
+                        "生日格式应为 YYYY-MM-DD、MM-DD 或 农历 2008-12-08；已恢复上一个有效值。", false);
+                    return;
+                }
+                break;
 
-        var text = (box.Text ?? string.Empty).Trim();
-        if (text.Length == 0)
-        {
-            box.BorderBrush = Brushes.IndianRed;
-            SetRosterSaveStatus(
-                string.IsNullOrWhiteSpace(student.Birthday)
-                    ? "生日为空；新增的空行不会写入 JSON。"
-                    : "生日为空；离开输入框会恢复上一个有效值。",
-                false);
-            return lastValid;
-        }
+            case "tags":
+                var tags = BirthdayRepository.SplitTags(box.Text);
+                changed = !student.Tags.SequenceEqual(tags, StringComparer.Ordinal);
+                student.Tags = tags;
+                box.Text = student.TagsText;
+                break;
 
-        if (BirthdayRepository.TryParseBirthdayField(text, out var monthDay, out var birthDate, out var isLunar))
-        {
-            student.Birthday = monthDay;
-            student.BirthDate = birthDate;
-            student.IsLunar = isLunar;
-            box.ClearValue(TextBox.BorderBrushProperty);
-            ScheduleRosterSave();
-            UpdateRosterSummary();
-            return text;
-        }
-
-        box.BorderBrush = Brushes.IndianRed;
-        SetRosterSaveStatus("生日格式应为 YYYY-MM-DD、MM-DD 或 农历 2008-12-08；离开输入框会恢复上一个有效值。", false);
-        return lastValid;
-    }
-
-    private void OnRosterBirthdayLostFocus(BirthdayStudent student, TextBox box, string lastValid)
-    {
-        if (_buildingRoster)
-        {
-            return;
-        }
-
-        var text = (box.Text ?? string.Empty).Trim();
-        if (text.Length > 0
-            && BirthdayRepository.TryParseBirthdayField(text, out var monthDay, out var birthDate, out var isLunar))
-        {
-            student.Birthday = monthDay;
-            student.BirthDate = birthDate;
-            student.IsLunar = isLunar;
-            return;
-        }
-
-        if (!string.IsNullOrWhiteSpace(lastValid))
-        {
-            box.Text = lastValid;
-            if (BirthdayRepository.TryParseBirthdayField(lastValid, out var fallbackMonthDay, out var fallbackDate, out var fallbackLunar))
-            {
-                student.Birthday = fallbackMonthDay;
-                student.BirthDate = fallbackDate;
-                student.IsLunar = fallbackLunar;
-            }
-            box.ClearValue(TextBox.BorderBrushProperty);
-            SetRosterSaveStatus("已恢复上一个有效生日。", true);
-        }
-        else
-        {
-            box.Text = "";
-            student.Birthday = "";
-            student.BirthDate = null;
-            box.ClearValue(TextBox.BorderBrushProperty);
+            default:
+                return;
         }
 
         UpdateRosterSummary();
-    }
-
-    private void OnRosterTagsChanged(BirthdayStudent student, TextBox box)
-    {
-        if (_buildingRoster)
+        if (changed)
         {
-            return;
+            _rosterDirty = true;
         }
 
-        student.Tags = BirthdayRepository.SplitTags(box.Text);
-        ScheduleRosterSave();
-    }
-
-    private static void OnRosterTagsLostFocus(BirthdayStudent student, TextBox box)
-    {
-        var normalized = string.Join("、", student.Tags);
-        if (!string.Equals(box.Text, normalized, StringComparison.Ordinal))
+        // 失焦即落盘：不再依赖定时器，也不会因为连续新增触发全量保存。
+        if (_rosterDirty)
         {
-            box.Text = normalized;
+            SaveRosterSilently();
         }
     }
+
+    private void OnRosterDeleteClick(object? sender, RoutedEventArgs e)
+    {
+        if (e.Source is Button { Tag: "delete" } button
+            && button.DataContext is BirthdayStudent student)
+        {
+            OnDeleteStudent(student);
+        }
+    }
+
+    private static bool FieldMatchesModel(TextBox box, BirthdayStudent student) => (box.Tag as string) switch
+    {
+        "name" => string.Equals(box.Text ?? string.Empty, student.Name, StringComparison.Ordinal),
+        "birthday" => string.Equals(box.Text ?? string.Empty, student.BirthdayInput, StringComparison.Ordinal),
+        "tags" => string.Equals(box.Text ?? string.Empty, student.TagsText, StringComparison.Ordinal),
+        _ => true,
+    };
 
     private void OnAddStudentClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         try
         {
-            _roster.Add(new BirthdayStudent());
+            var student = new BirthdayStudent();
+
+            // 只往 ObservableCollection 里加一个空对象，ListBox 自己刷新；
+            // 不再重建整张表，连续点 100 次也只会多 100 个数据对象。
+            _roster.Add(student);
             _rosterDirty = true;
-            RebuildRosterRows();
+            UpdateRosterSummary();
             SetImportStatus("已新增一行，请填写姓名与生日。", true);
-            Dispatcher.UIThread.Post(() => _lastRosterNameBox?.Focus());
+            Dispatcher.UIThread.Post(() => _rosterList?.ScrollIntoView(student));
         }
         catch (Exception ex)
         {
@@ -1227,7 +1234,6 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
                 return;
             }
 
-            RebuildRosterRows();
             _rosterDirty = true;
             SaveRosterSilently();
             SetImportStatus(
@@ -1363,8 +1369,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             }
             else
             {
-                _roster.Clear();
-                _roster.AddRange(result.Students);
+                ReplaceRoster(result.Students);
             }
 
             DedupeRoster();
@@ -1412,8 +1417,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
             return;
         }
 
-        _roster.Clear();
-        _roster.AddRange(unique);
+        ReplaceRoster(unique);
     }
 
     private void SetImportStatus(string message, bool success)
@@ -1760,6 +1764,12 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     {
         try
         {
+            // 保存按钮同时落盘名单：用户可能改完最后一个输入框直接点保存（尚未失焦）。
+            if (_rosterDirty)
+            {
+                SaveRosterSilently();
+            }
+
             ReadControls();
             _settings.Normalize();
             SyncControls();
@@ -1800,8 +1810,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         try
         {
             var result = _repository.Load();
-            _roster.Clear();
-            _roster.AddRange(result.Students);
+            ReplaceRoster(result.Students);
             _rosterLoadError = result.Error;
             _rosterDirty = false;
             RebuildRosterRows();

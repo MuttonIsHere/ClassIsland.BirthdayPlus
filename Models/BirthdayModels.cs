@@ -1,29 +1,145 @@
+using System.ComponentModel;
+using System.Text.Json.Serialization;
 using BirthdayPlus.Services;
 
 namespace BirthdayPlus.Models;
 
-/// <summary>名单里的一位同学。</summary>
-public sealed class BirthdayStudent
+/// <summary>
+/// 名单里的一位同学。
+/// 实现 <see cref="INotifyPropertyChanged"/>，设置页用 ListBox + 数据绑定直接渲染，
+/// 不再为每次新增/删除重建整棵 UI 树。
+/// </summary>
+public sealed class BirthdayStudent : INotifyPropertyChanged
 {
-    public string Name { get; set; } = "";
+    private string _name = "";
+    private string _birthday = "";
+    private bool _isLunar;
+    private DateOnly? _birthDate;
+    private string[] _tags = Array.Empty<string>();
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public string Name
+    {
+        get => _name;
+        set
+        {
+            if (SetField(ref _name, value ?? "", nameof(Name)))
+            {
+                Raise(nameof(ToString));
+            }
+        }
+    }
 
     /// <summary>规范化后的生日，格式固定为 MM-dd。农历生日时月日按农历理解。</summary>
-    public string Birthday { get; set; } = "";
+    public string Birthday
+    {
+        get => _birthday;
+        set
+        {
+            if (SetField(ref _birthday, value ?? "", nameof(Birthday)))
+            {
+                Raise(nameof(BirthdayInput));
+            }
+        }
+    }
 
     /// <summary>是否农历生日。true 时 Birthday 的月日按农历解释，每天用离线农历表换算。</summary>
-    public bool IsLunar { get; set; }
+    public bool IsLunar
+    {
+        get => _isLunar;
+        set
+        {
+            if (SetField(ref _isLunar, value, nameof(IsLunar)))
+            {
+                Raise(nameof(BirthdayInput));
+            }
+        }
+    }
 
     /// <summary>完整出生日期（含年份）。null 表示只填了 MM-DD，保持「只祝福、不显示年龄」。</summary>
-    public DateOnly? BirthDate { get; set; }
+    public DateOnly? BirthDate
+    {
+        get => _birthDate;
+        set
+        {
+            if (SetField(ref _birthDate, value, nameof(BirthDate)))
+            {
+                Raise(nameof(BirthdayInput));
+            }
+        }
+    }
 
     /// <summary>性格标签，例如「喜欢打篮球」「数学课代表」「经常迟到」。</summary>
-    public string[] Tags { get; set; } = Array.Empty<string>();
+    public string[] Tags
+    {
+        get => _tags;
+        set
+        {
+            if (SetField(ref _tags, value ?? Array.Empty<string>(), nameof(Tags)))
+            {
+                // 外部修改（导入合并、去重）时刷新输入框；用户自己输入走 TagsText，不会触发这里。
+                Raise(nameof(TagsText));
+                Raise(nameof(TagText));
+            }
+        }
+    }
 
-    public string TagText => string.Join("、", Tags.Where(t => !string.IsNullOrWhiteSpace(t)));
+    /// <summary>
+    /// 生日输入框的文本（含「农历」前缀）。解析成功才写回模型；
+    /// 输入过程中不反向通知，避免光标跳动；失焦时由设置页校验并格式化。
+    /// </summary>
+    [JsonIgnore]
+    public string BirthdayInput
+    {
+        get
+        {
+            var baseValue = _birthDate?.ToString("yyyy-MM-dd") ?? _birthday;
+            return _isLunar ? "农历 " + baseValue : baseValue;
+        }
+        set
+        {
+            var text = (value ?? string.Empty).Trim();
+            if (text.Length == 0)
+            {
+                SetField(ref _birthday, "", nameof(Birthday));
+                SetField(ref _birthDate, null, nameof(BirthDate));
+                SetField(ref _isLunar, false, nameof(IsLunar));
+                return;
+            }
+
+            if (BirthdayRepository.TryParseBirthdayField(text, out var monthDay, out var birthDate, out var isLunar))
+            {
+                // 直接写字段，不 Raise BirthdayInput，否则会在用户输入时重写文本、光标跳到末尾。
+                SetField(ref _birthday, monthDay, nameof(Birthday));
+                SetField(ref _birthDate, birthDate, nameof(BirthDate));
+                SetField(ref _isLunar, isLunar, nameof(IsLunar));
+            }
+        }
+    }
+
+    /// <summary>标签输入框的文本：顿号拼接；输入时直接写字段，不反向刷新，避免打断输入。</summary>
+    [JsonIgnore]
+    public string TagsText
+    {
+        get => string.Join("、", _tags.Where(t => !string.IsNullOrWhiteSpace(t)));
+        set
+        {
+            var tags = BirthdayRepository.SplitTags(value)
+                .Where(t => t.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .Take(12)
+                .ToArray();
+            SetField(ref _tags, tags, nameof(Tags));
+        }
+    }
+
+    public string TagText => TagsText;
 
     /// <summary>
     /// 实足年龄：当前年份 − 出生年份，今年生日还没到再减 1。
     /// 2/29 出生者在非闰年：2/28 仍算没过生日，3/1 起算过生日（由月日比较自然得出）。
+    /// 农历生日请使用 <see cref="BirthdayMatcher.AgeOf"/>（按农历年计算）。
     /// 未来日期或异常年份返回 null。
     /// </summary>
     public int? AgeAt(DateOnly today)
@@ -43,6 +159,21 @@ public sealed class BirthdayStudent
     }
 
     public override string ToString() => string.IsNullOrWhiteSpace(Name) ? "?" : Name;
+
+    private bool SetField<T>(ref T field, T value, string propertyName)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+        {
+            return false;
+        }
+
+        field = value;
+        Raise(propertyName);
+        return true;
+    }
+
+    private void Raise(string propertyName)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }
 
 /// <summary>一条生日祝福。</summary>
