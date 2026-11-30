@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag, for example v1.3.1"
+        description: "Release tag, for example v1.4.0"
         required: true
-        default: "v1.3.1"
+        default: "v1.4.0"
 
 permissions:
   contents: write
@@ -73,16 +73,17 @@ jobs:
           tag_name: ${{ inputs.tag || github.ref_name }}
           name: "ClassIsland.BirthdayPlus ${{ inputs.tag || github.ref_name }}"
           body: |
-            ClassIsland 班级生日惊喜组件 **BirthdayPlus ${{ env.CIPX_VERSION }}**。
+            ClassIsland 班级生日惊喜组件 **BirthdayPlus ${{ env.CIPX_VERSION }}** ·「赛博奇幻森林」。
 
-            - **卡死根因已修复**：去掉新增后的 `ScrollIntoView`（BringIntoView 冒泡导致整页重排），复刻宿主嵌套实测 200 次新增 **19.2s → 0.67s**
-            - **名单表格虚拟化**：`ListBox + VirtualizingStackPanel + 可回收模板`，100 位同学只创建约 11 套行控件
-            - **数据驱动**：底层改为 `ObservableCollection`，新增/删除只改集合，由 Avalonia 自动刷新，不再整表重建
-            - **属性通知 + 双向绑定**：`BirthdayStudent` 实现 `INotifyPropertyChanged`，姓名/生日/标签即时同步
-            - **事件零泄漏**：TextChanged / LostFocus / Click 统一挂在列表上，行模板不订阅 lambda
-            - **固定高度 + 统计防抖**：`Height=360` 保证有限测量高度；完整统计合并到 300ms 后；诊断日志节流输出容器数
-            - **按需落盘**：输入只标记脏，失焦 / 删除 / 保存按钮 / 离开页面才写 `birthday.json`；连续新增 100 行零 IO
-            - 农历生日、周末/假期补发、星座幸运色、全屏炸屏、内存降级等 v1.3.0 能力全部保留
+            - **蝴蝶（纯代码绘制）**：`StreamGeometry` 对称翅膀 + 身体，无 GIF / 图片；颜色跟随星座幸运色，带外发光
+            - **蝴蝶飞行**：16 只，8 只从四周飞入 + 8 只绕文字盘旋；路径预计算，翅膀 `Math.Sin` 高频扇动
+            - **彩带礼花炮**：左右下角向中心斜上方喷射，分两批覆盖全程
+            - **升空火箭**：每 1 秒从底部随机升空，到中上方爆成环形星光
+            - **震屏**：文字出场 0.5 秒内矩阵平移高频抖动，不改窗口位置
+            - **霓虹流光边框**：星座幸运色发光描边，流光沿周长移动
+            - **星座连线**：48 颗星点 + 北斗 / 猎户 / 仙后 / 天鹅 四组简笔画
+            - **性能**：粒子池 186 个全部预分配，实测 1920×1200 60fps+；可用内存 < 500MB 自动砍掉蝴蝶 / 彩带 / 火箭
+            - 农历生日、周末补发、星座主题、名单虚拟化等 v1.3.x 能力全部保留
             - 基于 ClassIsland 2.1.0.1 / `ClassIsland.PluginSdk` 2.1.0.1 / .NET 8
 
             **安装**：下载 `BirthdayPlus-${{ env.CIPX_VERSION }}.cipx`，在 ClassIsland → 设置 → 插件 → 从本地安装。

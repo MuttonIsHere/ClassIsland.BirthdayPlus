@@ -48,6 +48,8 @@
   内置离线农历换算（1901–2100，不联网），闰月、腊月三十小月都处理；UI 显示「农历生日快乐」。
 - **周末 / 假期补发**：记录最后运行日期，周一或假期结束第一次启动时回看错过的寿星，
   补放一次特效，文案为「周末错过的祝福：…」，多人时字号自动缩小。
+- **赛博奇幻森林（v1.4.0）**：纯代码绘制的蝴蝶（翅膀正弦扇动、贝塞尔路径飞入、绕文字盘旋）、
+  左右彩带礼花炮、每秒升空的火箭烟花、文字出场震屏、星座幸运色霓虹流光边框、背景星座连线。
 - **三种特效模式**：全屏炸屏 / 轻量蛋糕雨 / 关闭所有特效；页面顶部「启用生日特效」总开关，上课一键静音。
 - **轻量蛋糕雨**：透明置顶 Avalonia 窗口 + Canvas，固定 24 个 Emoji `TextBlock`，30/60/120fps 可选，结束即销毁。
 - **两种名单格式**：`birthday.json` / `birthday.csv`，支持姓名、生日月日、性格标签。
@@ -106,7 +108,7 @@
 └── logs/              # 插件日志
 ```
 
-确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.3.1.0)`；
+确认加载：ClassIsland 日志出现 `生日惊喜 BirthdayPlus(mutton.birthdayplus,1.4.0.0)`；
 插件日志在 `data/Config/Plugins/mutton.birthdayplus/logs/birthdayplus-yyyyMMdd.log`。
 
 ### 添加组件
@@ -328,7 +330,7 @@ bin/Release/net8.0/BirthdayPlus.dll
 
 ```bash
 cd bin/Release/net8.0
-zip -9 ../../../dist/BirthdayPlus-1.3.1.cipx \
+zip -9 ../../../dist/BirthdayPlus-1.4.0.cipx \
   BirthdayPlus.dll BirthdayPlus.pdb BirthdayPlus.deps.json \
   BirthdayPlus.runtimeconfig.json manifest.yml icon.png README.md birthday.sample.json
 ```
@@ -371,6 +373,20 @@ BirthdayPlus/
 3. 不要在学生数据、截图或日志中暴露真实姓名与生日。
 
 ## 更新日志
+
+### v1.4.0
+
+- **蝴蝶（纯代码绘制）**：`StreamGeometry` 画对称翅膀 + 身体，不引入任何 GIF / 图片；
+  颜色取寿星星座幸运色，带外发光。
+- **蝴蝶飞行**：16 只（8 只从四周飞入 + 8 只绕文字盘旋）；飞入组预计算 5 秒 × 60fps 的路径点，
+  逐帧只做索引查表；翅膀用 `ScaleTransform` 按 `Math.Sin` 高频缩放。
+- **彩带礼花炮**：左右下角向屏幕中心斜上方喷射细长旋转彩带，分两批（开场 + 2.3 秒）覆盖全程。
+- **升空火箭**：每 1 秒从屏幕底部随机位置升起，到中上方自动爆成 11 颗环形星光。
+- **震屏**：文字出场 0.5 秒内，整个自绘层用矩阵平移做高频抖动，不改窗口位置、不触发布局重排。
+- **霓虹流光边框**：四边使用星座幸运色发光描边，流光沿屏幕周长匀速移动。
+- **星座连线**：背景 48 颗闪烁星点 + 4 组星座简笔画（北斗 / 猎户 / 仙后 / 天鹅），细线连成图案。
+- **性能**：粒子池固定 186 个（中心 84 + 彩带 36 + 星光 66，硬上限 300），全部预分配复用；
+  实测 1920×1200 稳定 60fps+；可用内存 < 500MB 时自动砍掉蝴蝶 / 彩带 / 火箭，只留文字与中心粒子。
 
 ### v1.3.1
 
