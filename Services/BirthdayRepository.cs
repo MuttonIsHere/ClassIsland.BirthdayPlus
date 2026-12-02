@@ -75,6 +75,12 @@ public sealed class BirthdayRepository
                             .Distinct(StringComparer.Ordinal)
                             .Take(12)
                             .ToArray(),
+                        // 这一层投影曾经把 IsLunar 弄丢过（v1.3.0）。新加的字段同理：
+                        // 只要这里漏一个，读盘后就会静默变空，设置页看起来像没保存。
+                        CustomColor = s.CustomColor,
+                        Signature = s.Signature,
+                        Idol = s.Idol,
+                        FutureMessage = s.FutureMessage,
                     };
                 })
                 .GroupBy(s => s.Name + "|" + s.Birthday + "|" + s.IsLunar, StringComparer.Ordinal)
@@ -153,6 +159,10 @@ public sealed class BirthdayRepository
                             .Distinct(StringComparer.Ordinal)
                             .Take(12)
                             .ToArray(),
+                        CustomColor = s.CustomColor,
+                        Signature = s.Signature,
+                        Idol = s.Idol,
+                        FutureMessage = s.FutureMessage,
                     };
                 })
                 .Where(s => s is not null)
@@ -171,6 +181,12 @@ public sealed class BirthdayRepository
                     isLunar = s.IsLunar,
                     birthDate = s.BirthDate?.ToString("yyyy-MM-dd"),
                     tags = s.Tags,
+                    // 空字符串统一写成 null：WriteOptions 里开了 WhenWritingNull，
+                    // 没填的字段不会在 JSON 里留一堆 ""，文件仍然清爽。
+                    customColor = string.IsNullOrEmpty(s.CustomColor) ? null : s.CustomColor,
+                    signature = string.IsNullOrEmpty(s.Signature) ? null : s.Signature,
+                    idol = string.IsNullOrEmpty(s.Idol) ? null : s.Idol,
+                    futureMessage = string.IsNullOrEmpty(s.FutureMessage) ? null : s.FutureMessage,
                 }).ToArray(),
             };
 
@@ -286,6 +302,10 @@ public sealed class BirthdayRepository
                 IsLunar = isLunar,
                 BirthDate = birthDate,
                 Tags = ReadTags(item),
+                CustomColor = ReadString(item, "customColor", "custom_color", "专属色", "color"),
+                Signature = ReadString(item, "signature", "签名", "个性签名"),
+                Idol = ReadString(item, "idol", "担", "偶像", "喜欢的明星"),
+                FutureMessage = ReadString(item, "futureMessage", "future_message", "寄语", "未来寄语"),
             });
         }
 

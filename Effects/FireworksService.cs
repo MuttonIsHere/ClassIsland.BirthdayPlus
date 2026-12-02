@@ -44,19 +44,20 @@ public sealed class FireworksService
     public static Action<string>? DiagnosticSink;
 
     /// <summary>在 UI 线程调用。duration 只取 5 / 8 / 10；重复调用会先收掉上一场。</summary>
-    /// <param name="theme">星座幸运色主题；null 时使用默认金色 + 深空黑。</param>
-    public void Play(int durationSeconds, string celebrationText, ZodiacTheme? theme = null)
+    /// <param name="theme">星座幸运色或同学专属色主题；null 时使用默认金色 + 深空黑。</param>
+    /// <param name="subtitle">主文案下方的小字（签名 / 担 / 寄语），为空则不显示。</param>
+    public void Play(int durationSeconds, string celebrationText, ZodiacTheme? theme = null, string? subtitle = null)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => Play(durationSeconds, celebrationText, theme));
+            Dispatcher.UIThread.Post(() => Play(durationSeconds, celebrationText, theme, subtitle));
             return;
         }
 
         try
         {
             Stop();
-            Start(durationSeconds, celebrationText, theme);
+            Start(durationSeconds, celebrationText, theme, subtitle);
         }
         catch (Exception ex)
         {
@@ -105,7 +106,7 @@ public sealed class FireworksService
         }
     }
 
-    private void Start(int durationSeconds, string celebrationText, ZodiacTheme? theme)
+    private void Start(int durationSeconds, string celebrationText, ZodiacTheme? theme, string? subtitle)
     {
         _duration = durationSeconds switch
         {
@@ -130,7 +131,7 @@ public sealed class FireworksService
         // 双保险：可用内存低于 500MB 时砍掉蝴蝶/彩带/火箭，只保留文字与中心粒子。
         var available = SystemMemory.GetAvailableBytes();
         var richEffects = available < 0 || available >= 500L * 1024 * 1024;
-        var stage = new ParticleStage(_random, celebrationText, fontFamily, theme, richEffects);
+        var stage = new ParticleStage(_random, celebrationText, fontFamily, theme, richEffects, subtitle);
 
         var window = new Window
         {
@@ -385,7 +386,16 @@ public sealed class FireworksService
         private readonly TransformGroup _group;
         private readonly BlurEffect _textBlur = new() { Radius = 26 };
 
-        public ParticleStage(Random random, string celebrationText, FontFamily fontFamily, ZodiacTheme? theme, bool richEffects)
+        /// <summary>主文案下方的小字（签名 / 担 / 寄语）；没有个性信息时为 null。</summary>
+        private readonly TextBlock? _subtitle;
+
+        public ParticleStage(
+            Random random,
+            string celebrationText,
+            FontFamily fontFamily,
+            ZodiacTheme? theme,
+            bool richEffects,
+            string? subtitle)
         {
             var accent = theme?.Accent ?? Color.Parse("#FFD98A");
             var glow = theme?.Color ?? Color.Parse("#FFB300");
@@ -450,7 +460,48 @@ public sealed class FireworksService
             _textLayers.Add(_mainText);
 
             Children.Add(_canvas);
-            Children.Add(_textPanel);
+
+            // 主文字 + 小字整体垂直居中：主文案仍是视觉中心，小字挂在它下面。
+            // 缩放的 RenderTransform 只作用在 _textPanel 上，小字不跟着抖，读起来更稳。
+            var textRoot = new StackPanel
+            {
+                Orientation = Avalonia.Layout.Orientation.Vertical,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                Spacing = 14,
+            };
+            textRoot.Children.Add(_textPanel);
+
+            if (!string.IsNullOrWhiteSpace(subtitle))
+            {
+                _subtitle = new TextBlock
+                {
+                    Text = subtitle.Trim(),
+                    FontSize = 21,
+                    FontWeight = FontWeight.Medium,
+                    FontFamily = fontFamily,
+                    // 比主文字暗一档，但不至于看不清：主题高光往白色提一点。
+                    Foreground = new SolidColorBrush(ZodiacPalette.Mix(accent, Colors.White, 0.16)),
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                    TextAlignment = TextAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap,
+                    LineHeight = 30,
+                    MaxWidth = 1000,
+                    Opacity = 0,
+                    IsHitTestVisible = false,
+                    Effect = new DropShadowEffect
+                    {
+                        Color = outline,
+                        BlurRadius = 16,
+                        OffsetX = 0,
+                        OffsetY = 0,
+                        Opacity = 0.85,
+                    },
+                };
+                textRoot.Children.Add(_subtitle);
+            }
+
+            Children.Add(textRoot);
         }
 
         private static double ResolveFontSize(string text) => text.Length switch
@@ -485,6 +536,11 @@ public sealed class FireworksService
             {
                 layer.MaxWidth = maxWidth;
             }
+
+            if (_subtitle is not null)
+            {
+                _subtitle.MaxWidth = Math.Max(240, width * 0.76);
+            }
         }
 
         public void Release()
@@ -494,6 +550,12 @@ public sealed class FireworksService
             {
                 layer.Text = "";
                 layer.Effect = null;
+            }
+
+            if (_subtitle is not null)
+            {
+                _subtitle.Text = "";
+                _subtitle.Effect = null;
             }
 
             _textLayers.Clear();
@@ -553,6 +615,14 @@ public sealed class FireworksService
                 {
                     outline.Opacity = opacity;
                 }
+            }
+
+            if (_subtitle is not null)
+            {
+                // 主文案「砸」稳之后再浮现小字，避免一屏文字同时炸出来显得吵。
+                var subAppear = Math.Clamp((elapsed - 0.45) / 0.45, 0, 1);
+                var subFade = Math.Clamp((duration - elapsed) / 0.8, 0, 1);
+                _subtitle.Opacity = Math.Min(subAppear, subFade) * 0.92;
             }
         }
 

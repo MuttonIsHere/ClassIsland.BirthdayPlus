@@ -37,14 +37,15 @@ public sealed class AiBlessingService
     private const string ForceAnswerPrompt = "直接输出最终祝福本身，不要输出任何思考过程、推理步骤或解释。";
 
     private const string SystemPrompt = """
-        你是班级大屏的生日彩蛋文案生成器。根据学生姓名和性格标签，写一句 30 个汉字以内的中文生日祝福。
-        风格：游戏「属性面板」+ 轻毒鸡汤，具体、有梗、不低俗、不冒犯。
+        你是班级大屏的生日彩蛋文案生成器。请结合该同学的偶像（如：周杰伦）、个性签名和未来寄语，
+        生成一段极具网感、幽默且热血的「专属生日属性面板」。
         规则：
         1. 必须以「姓名生日快乐！」开头，姓名用学生本人的名字；
-        2. 后面接 1-2 个夸张的属性加成，把性格标签变成游戏 buff（例如「篮球命中率+50%」「数学题护甲+100%」「迟到豁免+1」）；
-        3. 只输出这一句祝福本身，不要引号、不要换行、不要解释、不要 Markdown、不要表情符号；
-        4. 总长度不超过 30 个汉字（含标点和符号）。
-        示例：张三生日快乐！篮球命中率+50%，数学题护甲+100%
+        2. 把偶像、签名、寄语转成夸张的游戏属性加成，例如「杰伦同款buff：唱歌命中率+100%」「未来首富预兆+1」；
+        3. 标着「（未填写）」的项不要编造，改用性格标签发挥；
+        4. 只输出这一句祝福本身，不要引号、不要换行、不要解释、不要 Markdown、不要表情符号；
+        5. 总长度不超过 30 个汉字（含标点和符号）。
+        示例：张三生日快乐！杰伦buff加持，唱歌命中率+100%，未来首富预兆+1
         """;
 
     private readonly BirthdayPlusSettings _settings;
@@ -233,6 +234,9 @@ public sealed class AiBlessingService
             Name = "测试同学",
             Birthday = DateTime.Today.ToString("MM-dd"),
             Tags = new[] { "喜欢打篮球", "数学课代表" },
+            Signature = "不努力就去搬砖",
+            Idol = "周杰伦",
+            FutureMessage = "希望考上理想高中",
         };
         return GenerateAsync(student, cancellationToken);
     }
@@ -329,14 +333,33 @@ public sealed class AiBlessingService
         return new ChatReply(true, "", false, null);
     }
 
+    /// <summary>
+    /// 把这位同学的全部资料交给模型：姓名、年龄、爱好、担、签名、寄语。
+    /// 「（未填写）」是给模型的明确信号 —— 空项不要编造，改用别项发挥。
+    /// </summary>
     private static string BuildUserPrompt(BirthdayStudent student)
     {
-        var tags = student.Tags.Length == 0 ? "（没有标签，自由发挥）" : string.Join("、", student.Tags);
+        var tags = student.Tags.Length == 0 ? "（未填写）" : string.Join("、", student.Tags);
         var age = student.AgeAt(DateOnly.FromDateTime(DateTime.Today));
-        var ageHint = age is int value
-            ? $"\n今天是{student.Name}的 {value} 岁生日，请结合年龄生成签文。"
-            : "";
-        return $"姓名：{student.Name}\n性格标签：{tags}\n今天日期：{DateTime.Today:M月d日}{ageHint}";
+        var ageText = age is int value ? $"{value} 岁" : "（未填写）";
+        var idol = string.IsNullOrWhiteSpace(student.Idol) ? "（未填写）" : student.Idol.Trim();
+        var signature = string.IsNullOrWhiteSpace(student.Signature) ? "（未填写）" : student.Signature.Trim();
+        var future = string.IsNullOrWhiteSpace(student.FutureMessage) ? "（未填写）" : student.FutureMessage.Trim();
+
+        var builder = new StringBuilder();
+        builder.AppendLine("姓名：" + student.Name);
+        builder.AppendLine("年龄：" + ageText);
+        builder.AppendLine("性格标签：" + tags);
+        builder.AppendLine("偶像/担：" + idol);
+        builder.AppendLine("个性签名：" + signature);
+        builder.AppendLine("未来寄语：" + future);
+        builder.Append("今天日期：" + DateTime.Today.ToString("M月d日"));
+        if (age is not null)
+        {
+            builder.Append("，今天是他的生日，请结合年龄生成属性面板。");
+        }
+
+        return builder.ToString();
     }
 
     private static string Sanitize(string raw, string name)

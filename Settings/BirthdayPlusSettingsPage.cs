@@ -761,7 +761,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
 
         var header = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("140,180,*,72"),
+            ColumnDefinitions = new ColumnDefinitions("140,180,*,150"),
             Margin = new Thickness(0, 0, 0, 2),
         };
         header.Children.Add(HeaderCell("姓名", 0));
@@ -852,7 +852,7 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
     {
         var grid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("140,180,*,72"),
+            ColumnDefinitions = new ColumnDefinitions("140,180,*,150"),
             Margin = new Thickness(0, 0, 0, 2),
         };
 
@@ -907,12 +907,28 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
         Grid.SetColumn(tagsBox, 2);
         grid.Children.Add(tagsBox);
 
+        // 行内只留最常用的编辑入口：签名 / 担 / 寄语 / 专属色这些长字段
+        // 全部收进弹窗，表格不会被撑爆，也不会因为列太多而挤成一团。
+        var editButton = MakeButton("详细编辑");
+        editButton.Tag = "edit";
+        editButton.Padding = new Thickness(8, 4, 8, 4);
+        editButton.VerticalAlignment = VerticalAlignment.Center;
+
         var deleteButton = MakeButton("删除");
         deleteButton.Tag = "delete";
         deleteButton.Padding = new Thickness(8, 4, 8, 4);
-        deleteButton.HorizontalAlignment = HorizontalAlignment.Stretch;
-        Grid.SetColumn(deleteButton, 3);
-        grid.Children.Add(deleteButton);
+        deleteButton.VerticalAlignment = VerticalAlignment.Center;
+        deleteButton.Foreground = Brushes.IndianRed;
+
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { editButton, deleteButton },
+        };
+        Grid.SetColumn(actions, 3);
+        grid.Children.Add(actions);
 
         return grid;
     }
@@ -1244,10 +1260,58 @@ public sealed class BirthdayPlusSettingsPage : SettingsPageBase
 
     private void OnRosterDeleteClick(object? sender, RoutedEventArgs e)
     {
-        if (e.Source is Button { Tag: "delete" } button
-            && button.DataContext is BirthdayStudent student)
+        if (e.Source is not Button button || button.DataContext is not BirthdayStudent student)
         {
-            OnDeleteStudent(student);
+            return;
+        }
+
+        switch (button.Tag as string)
+        {
+            case "delete":
+                OnDeleteStudent(student);
+                break;
+
+            case "edit":
+                // 弹窗是模态的，不能 await 在事件里阻塞 UI 线程，交给 async 方法自己跑。
+                _ = OpenStudentEditorAsync(student);
+                break;
+        }
+    }
+
+    /// <summary>打开「详细编辑」弹窗；保存成功后立掉落盘并刷新统计。</summary>
+    private async Task OpenStudentEditorAsync(BirthdayStudent student)
+    {
+        try
+        {
+            var owner = TopLevel.GetTopLevel(this) as Window;
+            var dialog = new StudentEditorWindow(student);
+
+            if (owner is not null)
+            {
+                await dialog.ShowDialog(owner);
+            }
+            else
+            {
+                // 极端情况（页面还没挂到窗口上）退化成非模态，至少不吞掉用户的编辑。
+                dialog.Show();
+            }
+
+            if (!dialog.Saved)
+            {
+                return;
+            }
+
+            _rosterDirty = true;
+            SaveRosterSilently();
+            UpdateRosterSummary();
+            SetImportStatus(
+                "已保存「" + (string.IsNullOrWhiteSpace(student.Name) ? "未命名" : student.Name) + "」的详细资料。",
+                true);
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Warn("打开详细编辑失败（已忽略）：" + ex.GetType().Name);
+            SetImportStatus("打开详细编辑失败：" + ex.Message, false);
         }
     }
 

@@ -16,6 +16,10 @@ public sealed class BirthdayStudent : INotifyPropertyChanged
     private bool _isLunar;
     private DateOnly? _birthDate;
     private string[] _tags = Array.Empty<string>();
+    private string _customColor = "";
+    private string _signature = "";
+    private string _idol = "";
+    private string _futureMessage = "";
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -137,6 +141,216 @@ public sealed class BirthdayStudent : INotifyPropertyChanged
     public string TagText => TagsText;
 
     /// <summary>
+    /// 同学的专属色（Hex，例如 #FF6B9D）。填了之后全屏特效的渐变背景、粒子、
+    /// 冲击波全部改用它，完全跳过星座幸运色接口；空串表示未指定。
+    /// 写入时统一规范成 #RRGGBB，非法值自动清空。
+    /// </summary>
+    public string CustomColor
+    {
+        get => _customColor;
+        set
+        {
+            if (SetField(ref _customColor, NormalizeHex(value), nameof(CustomColor)))
+            {
+                Raise(nameof(HasCustomColor));
+                Raise(nameof(HasProfile));
+                Raise(nameof(DetailBadge));
+            }
+        }
+    }
+
+    /// <summary>个性签名，展示在卡片与全屏特效的小字里。</summary>
+    public string Signature
+    {
+        get => _signature;
+        set
+        {
+            if (SetField(ref _signature, (value ?? "").Trim(), nameof(Signature)))
+            {
+                Raise(nameof(HasProfile));
+                Raise(nameof(FlavorLine));
+                Raise(nameof(ProfileBlock));
+                Raise(nameof(DetailBadge));
+            }
+        }
+    }
+
+    /// <summary>担 / 偶像 / 喜欢的明星，例如「周杰伦」。</summary>
+    public string Idol
+    {
+        get => _idol;
+        set
+        {
+            if (SetField(ref _idol, (value ?? "").Trim(), nameof(Idol)))
+            {
+                Raise(nameof(HasProfile));
+                Raise(nameof(FlavorLine));
+                Raise(nameof(ProfileBlock));
+                Raise(nameof(DetailBadge));
+            }
+        }
+    }
+
+    /// <summary>对自己未来的寄语。</summary>
+    public string FutureMessage
+    {
+        get => _futureMessage;
+        set
+        {
+            if (SetField(ref _futureMessage, (value ?? "").Trim(), nameof(FutureMessage)))
+            {
+                Raise(nameof(HasProfile));
+                Raise(nameof(ProfileBlock));
+                Raise(nameof(DetailBadge));
+            }
+        }
+    }
+
+    /// <summary>是否填了可用的专属色。</summary>
+    [JsonIgnore]
+    public bool HasCustomColor => _customColor.Length > 0;
+
+    /// <summary>是否填了任何一项个性信息（专属色 / 签名 / 担 / 寄语）。</summary>
+    [JsonIgnore]
+    public bool HasProfile =>
+        _customColor.Length > 0 || _signature.Length > 0 || _idol.Length > 0 || _futureMessage.Length > 0;
+
+    /// <summary>卡片副标题用的一行：「签名」· 担：偶像。</summary>
+    [JsonIgnore]
+    public string FlavorLine
+    {
+        get
+        {
+            var parts = new List<string>(2);
+            if (_signature.Length > 0)
+            {
+                parts.Add("「" + _signature + "」");
+            }
+
+            if (_idol.Length > 0)
+            {
+                parts.Add("担 · " + _idol);
+            }
+
+            return string.Join("   ", parts);
+        }
+    }
+
+    /// <summary>寄语单独一行，前面加破折号，读起来像手写留言。</summary>
+    [JsonIgnore]
+    public string MottoText => _futureMessage.Length > 0 ? "—— " + _futureMessage : "";
+
+    /// <summary>多行展示块：签名 / 担 / 寄语各一行，全屏特效与卡片共用。</summary>
+    [JsonIgnore]
+    public string ProfileBlock
+    {
+        get
+        {
+            var lines = new List<string>(3);
+            if (_signature.Length > 0)
+            {
+                lines.Add("「" + _signature + "」");
+            }
+
+            if (_idol.Length > 0)
+            {
+                lines.Add("担 · " + _idol);
+            }
+
+            if (_futureMessage.Length > 0)
+            {
+                lines.Add("—— " + _futureMessage);
+            }
+
+            return string.Join("\n", lines);
+        }
+    }
+
+    /// <summary>设置页表格行的右侧摘要，例如「专属色 · 担 周杰伦 · 签名」。</summary>
+    [JsonIgnore]
+    public string DetailBadge
+    {
+        get
+        {
+            var parts = new List<string>(4);
+            if (_customColor.Length > 0)
+            {
+                parts.Add("专属色");
+            }
+
+            if (_idol.Length > 0)
+            {
+                parts.Add("担 " + _idol);
+            }
+
+            if (_signature.Length > 0)
+            {
+                parts.Add("签名");
+            }
+
+            if (_futureMessage.Length > 0)
+            {
+                parts.Add("寄语");
+            }
+
+            return string.Join(" · ", parts);
+        }
+    }
+
+    /// <summary>详细编辑弹窗点「保存」时，把草稿字段整体写回原对象。</summary>
+    public void CopyProfileFrom(BirthdayStudent other)
+    {
+        if (other is null || ReferenceEquals(other, this))
+        {
+            return;
+        }
+
+        Name = other.Name;
+        Birthday = other.Birthday;
+        BirthDate = other.BirthDate;
+        IsLunar = other.IsLunar;
+        Tags = (other.Tags ?? Array.Empty<string>()).ToArray();
+        CustomColor = other.CustomColor;
+        Signature = other.Signature;
+        Idol = other.Idol;
+        FutureMessage = other.FutureMessage;
+    }
+
+    /// <summary>规范化 Hex：接受 #RGB / #RRGGBB / #AARRGGBB 或省略 #，统一成 #RRGGBB；非法返回空串。</summary>
+    public static string NormalizeHex(string? value)
+    {
+        var text = (value ?? "").Trim().Trim('"', '\'', '，', ',', ' ', '；', ';');
+        if (text.Length == 0)
+        {
+            return "";
+        }
+
+        if (text[0] != '#')
+        {
+            text = "#" + text;
+        }
+
+        var body = text[1..];
+        if (body.Length == 3 && body.All(Uri.IsHexDigit))
+        {
+            // #RGB → #RRGGBB
+            body = string.Concat(body.Select(c => new string(c, 2)));
+        }
+        else if (body.Length == 8 && body.All(Uri.IsHexDigit))
+        {
+            // #AARRGGBB → 丢掉 alpha，主题色只需要 RGB
+            body = body[2..];
+        }
+
+        if (body.Length != 6 || !body.All(Uri.IsHexDigit))
+        {
+            return "";
+        }
+
+        return "#" + body.ToUpperInvariant();
+    }
+
+    /// <summary>
     /// 实足年龄：当前年份 − 出生年份，今年生日还没到再减 1。
     /// 2/29 出生者在非闰年：2/28 仍算没过生日，3/1 起算过生日（由月日比较自然得出）。
     /// 农历生日请使用 <see cref="BirthdayMatcher.AgeOf"/>（按农历年计算）。
@@ -202,6 +416,55 @@ public sealed class BirthdaySnapshot
     public bool HasBirthday => Students.Count > 0;
 
     public string Names => string.Join("、", Students.Select(s => s.Name).Where(n => !string.IsNullOrWhiteSpace(n)));
+
+    /// <summary>
+    /// 全屏特效副标题：把寿星的签名 / 担 / 寄语排成小字。
+    /// 单人最完整（签名、担、寄语各占一行）；多人时每行前面带名字，避免分不清是谁。
+    /// </summary>
+    public string ProfileLines
+    {
+        get
+        {
+            var who = Students.Where(s => s.HasProfile).Take(6).ToList();
+            if (who.Count == 0)
+            {
+                return "";
+            }
+
+            // 单人是最常见的情况：签名 / 担 / 寄语各占一行，排版最舒展。
+            if (who.Count == 1)
+            {
+                return who[0].ProfileBlock;
+            }
+
+            var lines = new List<string>(who.Count * 2);
+            foreach (var student in who)
+            {
+                var head = new List<string>(2);
+                if (student.Signature.Length > 0)
+                {
+                    head.Add("「" + student.Signature + "」");
+                }
+
+                if (student.Idol.Length > 0)
+                {
+                    head.Add("担 · " + student.Idol);
+                }
+
+                if (head.Count > 0)
+                {
+                    lines.Add(student.Name + "　" + string.Join("   ", head));
+                }
+
+                if (student.FutureMessage.Length > 0)
+                {
+                    lines.Add("—— " + student.FutureMessage);
+                }
+            }
+
+            return string.Join("\n", lines);
+        }
+    }
 
     /// <summary>
     /// 组件标题：

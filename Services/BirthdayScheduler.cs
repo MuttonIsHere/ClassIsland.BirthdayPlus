@@ -421,10 +421,14 @@ public sealed class BirthdayScheduler : BackgroundService
             switch (plan.Mode)
             {
                 case EffectMode.Fireworks:
-                    var text = _state.Snapshot().CelebrationText;
+                    var snapshot = _state.Snapshot();
+                    var text = snapshot.CelebrationText;
+                    // 副标题：签名 / 担 / 寄语，交给特效层做优雅小字排版。
+                    var subtitle = snapshot.ProfileLines;
                     var fireworksSeconds = _settings.FireworksDurationSeconds;
                     var theme = themeTask is null ? null : await themeTask;
-                    await Dispatcher.UIThread.InvokeAsync(() => _fireworks.Play(fireworksSeconds, text, theme));
+                    await Dispatcher.UIThread.InvokeAsync(
+                        () => _fireworks.Play(fireworksSeconds, text, theme, subtitle));
                     break;
 
                 case EffectMode.CakeRain:
@@ -448,6 +452,16 @@ public sealed class BirthdayScheduler : BackgroundService
     /// <summary>提前启动幸运色请求（与 AI 生成并行）。关闭主题时返回 null 主题。</summary>
     private Task<ZodiacTheme?> PrefetchThemeAsync(IReadOnlyList<BirthdayStudent> students, DateOnly date)
     {
+        // 专属色优先级最高：命中就直接用，连星座接口都不请求。
+        // 注意这不受 ZodiacThemeEnabled 影响 —— 那是「星座幸运色」的开关，
+        // 同学亲手指定的颜色属于个人意图，不该被它悄悄关掉。
+        var custom = ZodiacColorService.TryBuildCustomTheme(students);
+        if (custom is not null)
+        {
+            PluginLog.Info("使用同学专属色：" + custom.Describe() + "（已跳过星座幸运色接口）");
+            return Task.FromResult<ZodiacTheme?>(custom);
+        }
+
         if (!_settings.ZodiacThemeEnabled)
         {
             return Task.FromResult<ZodiacTheme?>(null);

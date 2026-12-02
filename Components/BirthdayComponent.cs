@@ -4,6 +4,8 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using BirthdayPlus.Effects;
+using BirthdayPlus.Models;
 using BirthdayPlus.Services;
 using BirthdayPlus.Settings;
 using ClassIsland.Core.Abstractions.Controls;
@@ -31,6 +33,7 @@ public sealed class BirthdayComponent : ComponentBase
     private readonly TextBlock _icon;
     private readonly TextBlock _title;
     private readonly TextBlock _wish;
+    private readonly TextBlock _flavor;
 
     private bool _subscribed;
     private bool _previewing;
@@ -71,12 +74,24 @@ public sealed class BirthdayComponent : ComponentBase
             IsVisible = false,
         };
 
+        // 个性小字：签名 / 担 / 寄语。字号更小、更淡，作为签文下面的「手写注脚」。
+        _flavor = new TextBlock
+        {
+            Text = "",
+            FontSize = 11,
+            Opacity = 0.78,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 380,
+            LineHeight = 16,
+            IsVisible = false,
+        };
+
         var textPanel = new StackPanel
         {
             Orientation = Orientation.Vertical,
             Spacing = 1,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _title, _wish },
+            Children = { _title, _wish, _flavor },
         };
 
         var content = new StackPanel
@@ -175,6 +190,9 @@ public sealed class BirthdayComponent : ComponentBase
                 _title.Text = "今日无生日";
                 _wish.Text = "";
                 _wish.IsVisible = false;
+                _flavor.Text = "";
+                _flavor.IsVisible = false;
+                RestoreDefaultTint();
                 return;
             }
 
@@ -193,11 +211,97 @@ public sealed class BirthdayComponent : ComponentBase
 
             _wish.Text = wishText;
             _wish.IsVisible = wishText.Length > 0;
+
+            var flavor = BuildFlavorText(snapshot);
+            _flavor.Text = flavor;
+            _flavor.IsVisible = flavor.Length > 0;
+
+            // 同学填了专属色时，卡片底色/边框/小字一起跟着变，和全屏特效保持同一套配色。
+            ApplyCustomTint(snapshot);
         }
         catch
         {
             // 组件刷新失败绝不能影响宿主。
         }
+    }
+
+    /// <summary>卡片底色的默认基色（粉色系，与插件图标一致）。</summary>
+    private static readonly Color TintBase = Color.Parse("#FF6B9D");
+
+    /// <summary>拼装卡片的个性小字：签名 / 担 / 寄语，最多 3 位同学。</summary>
+    private static string BuildFlavorText(BirthdaySnapshot snapshot)
+    {
+        var who = snapshot.Students.Where(s => s.HasProfile).Take(3).ToList();
+        if (who.Count == 0)
+        {
+            return "";
+        }
+
+        var lines = new List<string>(who.Count * 2);
+        foreach (var student in who)
+        {
+            var head = new List<string>(2);
+            if (student.Signature.Length > 0)
+            {
+                head.Add("「" + student.Signature + "」");
+            }
+
+            if (student.Idol.Length > 0)
+            {
+                head.Add("担 · " + student.Idol);
+            }
+
+            if (head.Count > 0)
+            {
+                lines.Add(who.Count > 1
+                    ? student.Name + " " + string.Join("  ", head)
+                    : string.Join("  ", head));
+            }
+
+            if (student.FutureMessage.Length > 0)
+            {
+                lines.Add("—— " + student.FutureMessage);
+            }
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>取名单里第一位填了合法专属色的同学。</summary>
+    private static Color? FindCustomColor(BirthdaySnapshot snapshot)
+    {
+        foreach (var student in snapshot.Students)
+        {
+            if (student.HasCustomColor && ZodiacPalette.TryParseHex(student.CustomColor, out var color))
+            {
+                return color;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>有专属色就整体换色，没有则回到默认粉色。</summary>
+    private void ApplyCustomTint(BirthdaySnapshot snapshot)
+    {
+        if (FindCustomColor(snapshot) is not { } color)
+        {
+            RestoreDefaultTint();
+            return;
+        }
+
+        _root.Background = new SolidColorBrush(Color.FromArgb(0x26, color.R, color.G, color.B));
+        _root.BorderBrush = new SolidColorBrush(Color.FromArgb(0x66, color.R, color.G, color.B));
+        _flavor.Foreground = new SolidColorBrush(ZodiacPalette.Mix(color, Colors.White, 0.55));
+        _flavor.Opacity = 0.95;
+    }
+
+    private void RestoreDefaultTint()
+    {
+        _root.Background = new SolidColorBrush(Color.FromArgb(0x1F, TintBase.R, TintBase.G, TintBase.B));
+        _root.BorderBrush = new SolidColorBrush(Color.FromArgb(0x33, TintBase.R, TintBase.G, TintBase.B));
+        _flavor.ClearValue(TextBlock.ForegroundProperty);
+        _flavor.Opacity = 0.78;
     }
 
     private async void OnPointerPressed(object? sender, PointerPressedEventArgs e)

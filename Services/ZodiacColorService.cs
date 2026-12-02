@@ -90,6 +90,34 @@ public sealed class ZodiacColorService
         return _memory.TryGetValue(BuildCacheKey(date, sign), out var theme) ? theme : null;
     }
 
+    /// <summary>
+    /// 专属色优先：只要名单里有寿星填了合法的 Hex 专属色，就直接用它，
+    /// 完全不请求星座幸运色接口（需求：填了就无视每日幸运色 API）。
+    /// 多位寿星各有专属色时，取名单里第一位有专属色的同学。
+    /// </summary>
+    public static ZodiacTheme? TryBuildCustomTheme(IEnumerable<BirthdayStudent>? students)
+    {
+        if (students is null)
+        {
+            return null;
+        }
+
+        foreach (var student in students)
+        {
+            if (!student.HasCustomColor)
+            {
+                continue;
+            }
+
+            if (ZodiacPalette.TryParseHex(student.CustomColor, out var color))
+            {
+                return ZodiacPalette.BuildCustom(color, "custom:" + student.Name);
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>缓存键：yyyy-MM-dd|星座。同一天换星座会各请求一次，符合「一天一次」。</summary>
     public static string BuildCacheKey(DateOnly date, ZodiacSign? sign)
         => date.ToString("yyyy-MM-dd") + "|" + (sign?.ToChinese() ?? "未知");

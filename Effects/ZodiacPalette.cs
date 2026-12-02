@@ -282,6 +282,83 @@ public static class ZodiacPalette
         };
     }
 
+    /// <summary>
+    /// 只接受 Hex（#RGB / #RRGGBB / #AARRGGBB，可省略 #），不接受「宝石蓝」这类颜色名。
+    /// 专属色必须是用户明确指定的精确值，不能被关键词联想悄悄改掉。
+    /// </summary>
+    public static bool TryParseHex(string? hex, out Color color)
+    {
+        color = default;
+        var text = (hex ?? "").Trim().Trim('"', '\'', '，', ',', ' ', '；', ';');
+        if (text.Length == 0)
+        {
+            return false;
+        }
+
+        if (text[0] != '#')
+        {
+            text = "#" + text;
+        }
+
+        var body = text[1..];
+        if (body.Length == 3 && body.All(Uri.IsHexDigit))
+        {
+            body = string.Concat(body.Select(c => new string(c, 2)));
+        }
+        else if (body.Length == 8 && body.All(Uri.IsHexDigit))
+        {
+            body = body[2..];
+        }
+
+        if (body.Length != 6 || !body.All(Uri.IsHexDigit))
+        {
+            return false;
+        }
+
+        try
+        {
+            color = Color.Parse("#" + body);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 用同学指定的专属色构造主题：完全跳过星座幸运色接口。
+    /// 只做最低限度的可读性保护（过暗提亮、过亮压暗），色相保持不变 ——
+    /// 否则填一个纯黑会让整屏全黑、文字彻底看不见。
+    /// </summary>
+    public static ZodiacTheme BuildCustom(Color color, string source = "custom")
+    {
+        var normalized = NormalizeByLuminance(color);
+        var luminance = Luminance(normalized);
+
+        var aura = luminance switch
+        {
+            < 0.40 => 0.40,
+            < 0.58 => 0.34,
+            < 0.74 => 0.28,
+            < 0.86 => 0.22,
+            _ => 0.17,
+        };
+
+        var accent = LiftTo(Mix(normalized, Colors.White, 0.58), 0.78);
+
+        return new ZodiacTheme
+        {
+            SignName = "",
+            ColorName = "专属色",
+            Color = normalized,
+            Accent = accent,
+            AuraOpacity = aura,
+            FromApi = false,
+            Source = source,
+        };
+    }
+
     public static Color DefaultColor(ZodiacSign? sign)
         => sign is { } value && SignDefaults.TryGetValue(value, out var entry)
             ? Color.Parse(entry.Hex)
